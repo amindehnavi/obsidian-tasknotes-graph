@@ -128,3 +128,44 @@
 }
 .tng-palette button.tng-swatch:hover {background:var(--swatch);outline:2px solid var(--text-normal)}
 .tng-palette button:not(.tng-swatch) {padding:3px;height:24px}
+.tng-stage.selecting {cursor:crosshair}
+.tng-bar button[aria-pressed=true] {background:var(--tng-purple);color:white}
+.tng-frame,.tng-marquee {
+  position:absolute;
+  pointer-events:none;
+  background:color-mix(in srgb,var(--tng-purple) 7%,transparent);
+  border:1px dashed color-mix(in srgb,var(--tng-purple) 75%,transparent);
+  border-radius:14px;
+  box-sizing:border-box;
+}
+.tng-group-name {
+  pointer-events:auto;
+  cursor:grab;
+  width:fit-content;
+  max-width:95%;
+  margin:8px 14px;
+  font-weight:600;
+  color:var(--text-normal);
+  font-size:13px;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+}
+.tng-marquee {z-index:5;border:1px solid var(--tng-purple);border-radius:3px}
+.tng-batch:not(:empty) {
+  position:absolute;
+  z-index:4;
+  bottom:12px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:6px 10px;
+  border-radius:10px;
+  background:var(--background-secondary);
+  box-shadow:0 2px 12px #0003;
+  white-space:nowrap;
+  font-size:13px;
+}
+.tng-batch input {width:140px}

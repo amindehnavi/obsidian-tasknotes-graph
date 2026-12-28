@@ -122,7 +122,11 @@ class GraphView extends ItemView {
     this.seq = 0;
     this.zoom = 1;
     this.offset = {x:0,y:0};
-    this.manual = new Map();
+    const saved = await this.plugin.loadData() || {};
+    this.manual = new Map(saved.positions || []);
+    this.groups = saved.groups || [];
+    this.picked = new Set();
+    this.saving = Promise.resolve();
     const root = this.contentEl;
     root.replaceChildren();
     root.classList.add('tng');
@@ -135,11 +139,19 @@ class GraphView extends ItemView {
     this.filter = el(bar,'select');
     for (const name of ['All tasks','Open','Blocked','Completed']) el(this.filter,'option','',name);
     this.search.oninput = this.filter.onchange = () => this.draw(true);
+    this.selectMode = button(bar,'Select',()=>{
+      this.selecting = !this.selecting;
+      this.selectMode.setAttribute('aria-pressed',String(this.selecting));
+      this.stage.classList.toggle('selecting',this.selecting);
+      this.stage.focus();
+    },'box-select');
+    this.selectMode.title = 'Select cards or drag a box · Shift for multiple';
     button(bar,'Refresh',()=>this.refresh(true),'refresh-cw',true);
     button(bar,'Task',()=>this.create(),'plus').classList.add('mod-cta');
     const stage = this.stage = el(root,'div','tng-stage');
     stage.tabIndex = 0;
     this.world = el(stage,'div','tng-world');
+    this.batch = el(stage,'div','tng-batch');
     this.hint = el(stage,'div','tng-hint');
     const legend = el(stage,'div','tng-legend');
     el(legend,'span','','Subtask');
@@ -155,7 +167,24 @@ class GraphView extends ItemView {
       this.timer = setTimeout(()=>this.refresh(),350);
     };
     this.registerEvent(this.app.metadataCache.on('changed',queue));
-    for (const name of ['rename','delete']) this.registerEvent(this.app.vault.on(name,queue));
+    const remap = (old,path)=>{
+      if (!old || old===path) return;
+      let changed = false;
+      if (this.manual.has(old)) {
+        if (path) this.manual.set(path,this.manual.get(old));
+        this.manual.delete(old);
+        changed = true;
+      }
+      for (const group of this.groups) if (group.paths.includes(old)) {
+        group.paths = group.paths.map(p=>p===old?path:p).filter(Boolean);
+        changed = true;
+      }
+      this.groups = this.groups.filter(g=>g.paths.length>1);
+      if (changed) this.persist();
+      queue();
+    };
+    this.registerEvent(this.app.vault.on('rename',(file,old)=>remap(old,file.path)));
+    this.registerEvent(this.app.vault.on('delete',file=>remap(file.path,null)));
     this.app.workspace.onLayoutReady(()=>{ if (!this.closed) this.refresh(true); });
   }
   async onClose() { this.closed = true; clearTimeout(this.timer); this.seq++; }
@@ -166,7 +195,7 @@ class GraphView extends ItemView {
       const tasks = await this.tn.cacheManager.getAllTasks();
       if (seq !== this.seq) return;
       this.data = graph(tasks.filter(t=>!t.archived),this.resolve.bind(this));
-      if (!this.data.nodes.has(this.selected)) this.clear();
+      if (this.selected && !this.data.nodes.has(this.selected)) this.clear();
       this.draw(fit || !this.fitted);
     } catch (e) {
       if (seq !== this.seq) return;
@@ -175,7 +204,64 @@ class GraphView extends ItemView {
       this.hint.textContent = e.message;
     }
   }
-  clear() { this.selected = this.linking = null; }
+  clear() { this.selected = this.linking = null; this.picked.clear(); }
+  persist() {
+    const data = {positions:[...this.manual],groups:this.groups.map(g=>({...g,paths:[...g.paths]}))};
+    this.saving = this.saving.then(()=>this.plugin.saveData(data)).catch(report);
+    return this.saving;
+  }
+  selectMany(paths) {
+    this.clear();
+    this.picked = new Set(paths);
+    this.draw();
+  }
+  groupControls() {
+    this.batch.replaceChildren();
+    if (!this.picked.size) return;
+    const groups = this.groups.filter(g=>g.paths.some(p=>this.picked.has(p)));
+    const exact = groups.length===1 && groups[0].paths.length===this.picked.size && groups[0].paths.every(p=>this.picked.has(p));
+    el(this.batch,'span','',this.picked.size+' selected');
+    if (this.picked.size>1 || exact) {
+      const field = el(this.batch,'input');
+      field.placeholder = 'Group name';
+      field.maxLength = 60;
+      field.dir = 'auto';
+      if (exact) field.value = groups[0].name;
+      const save = button(this.batch,exact?'Rename':groups.length?'Regroup':'Group',()=>{
+        const name = field.value.trim() || 'Group '+(this.groups.length+1);
+        if (exact) groups[0].name = name;
+        else {
+          for (const g of groups) g.paths = g.paths.filter(p=>!this.picked.has(p));
+          this.groups = this.groups.filter(g=>g.paths.length>1);
+          this.groups.push({name,paths:[...this.picked]});
+          for (const p of this.picked) this.manual.set(p,this.positions.get(p));
+        }
+        this.clear(); this.draw(); return this.persist();
+      },'group');
+      field.onkeydown = e=>{ if (e.key==='Enter' && !e.isComposing) save.click(); };
+    }
+    if (groups.length) button(this.batch,exact?'Ungroup':'Detach',()=>{
+      for (const g of groups) g.paths = g.paths.filter(p=>!this.picked.has(p));
+      this.groups = this.groups.filter(g=>g.paths.length>1);
+      this.clear(); this.draw(); return this.persist();
+    });
+    button(this.batch,'Deselect',()=>{ this.clear(); this.draw(); },'x',true);
+  }
+  frames() {
+    for (const [i,g] of this.groups.entries()) {
+      const pts = g.paths.map(p=>this.positions.get(p)).filter(Boolean);
+      if (!pts.length) continue;
+      const frame = el(this.world,'div','tng-frame');
+      const label = el(frame,'div','tng-group-name',g.name+' · '+pts.length);
+      label.dataset.group = String(i);
+      label.dir = 'auto';
+      label.title = 'Drag group · Click to manage';
+      const xs = pts.map(v=>v.x), ys = pts.map(v=>v.y);
+      const left = Math.min(...xs), top = Math.min(...ys);
+      Object.assign(frame.style,{left:left-16+'px',top:top-40+'px',
+        width:Math.max(...xs)-left+W+32+'px',height:Math.max(...ys)-top+H+56+'px'});
+    }
+  }
   done(t) { return this.tn.statusManager.isCompletedStatus(t.status); }
   statusCycle() {
     const statuses = this.tn.settings.customStatuses || [];
@@ -214,11 +300,14 @@ class GraphView extends ItemView {
       const done = this.done(nodes.get(p));
       return [true,!done,!done && blocked.has(p),done][this.filter.selectedIndex];
     }));
-    if (!visible.has(this.selected)) this.clear();
+    if (this.selected && !visible.has(this.selected)) this.clear();
+    for (const p of this.picked) if (!visible.has(p)) this.picked.delete(p);
+    this.groupControls();
     const links = edges.filter(e=>visible.has(e.a) && visible.has(e.b));
     this.positions = layout(visible,links);
     for (const [p,v] of this.manual) if (visible.has(p)) this.positions.set(p,v);
     this.world.replaceChildren();
+    this.frames();
     this.hint.textContent = !visible.size ? 'No matching tasks' : this.linking ? 'Select the task blocked by “'+title(nodes.get(this.selected))+'” · Esc to cancel' : '';
     const layer = svg(this.world,'svg',{width:1,height:1});
     const id = this.markerId ||= 'tng-'+Math.random().toString(36).slice(2);
@@ -239,7 +328,7 @@ class GraphView extends ItemView {
       this.paint(card,color);
       card.style.left = v.x+'px';
       card.style.top = v.y+'px';
-      card.classList.toggle('selected',p===this.selected);
+      card.classList.toggle('selected',p===this.selected || this.picked.has(p));
       card.classList.toggle('match',!!q && matches.includes(p));
       const status = button(card,'Change status',()=>this.cycleStatus(p),done?'check':null,true);
       status.className = 'tng-status';
@@ -356,7 +445,7 @@ class GraphView extends ItemView {
       for (const e of this.data.edges) if (e.b===t.path && e.kind==='blockedBy') {
         add('Remove prerequisite · '+title(this.data.nodes.get(e.a)),()=>this.changeLink(e.a,e.b,true));
       }
-      add('Reset layout',()=>{ this.manual.clear(); this.draw(true); });
+      add('Reset layout',()=>{ this.manual.clear(); this.draw(true); return this.persist(); });
       const rect = more.getBoundingClientRect();
       menu.showAtPosition({x:rect.left,y:rect.bottom});
     },'ellipsis',true);
@@ -427,40 +516,85 @@ class GraphView extends ItemView {
       const r = s.getBoundingClientRect();
       this.scale(Math.exp(-e.deltaY*.002),e.clientX-r.left,e.clientY-r.top);
     };
-    s.onkeydown = e=>{ if (e.key==='Escape') { this.clear(); this.draw(); } };
     let drag;
+    const cancel = ()=>{
+      drag?.box?.remove();
+      drag = null;
+    };
+    s.onkeydown = e=>{
+      if (e.key==='Escape') {
+        cancel();
+        if (this.selecting) this.selectMode.click();
+        this.clear(); this.draw();
+      }
+    };
     s.onpointerdown = e=>{
-      if (e.button!==0 || e.target.closest('button,.tng-actions,.tng-controls')) return;
-      const card = e.target.closest('.tng-card'), path = card?.dataset.path;
+      if (e.button!==0 || e.target.closest('button,.tng-actions,.tng-controls,.tng-batch')) return;
+      const path = e.target.closest('.tng-card')?.dataset.path;
+      const group = this.groups[e.target.closest('.tng-group-name')?.dataset.group];
+      const add = e.shiftKey || e.metaKey || e.ctrlKey;
+      const multi = add || this.selecting;
+      const members = group || this.groups.find(g=>g.paths.includes(path));
+      const paths = group ? group.paths : this.picked.has(path) ? [...this.picked] : members?.paths || (path?[path]:[]);
+      const origins = new Map(paths.map(p=>[p,this.positions.get(p) || this.manual.get(p)]).filter(([,v])=>v));
       s.focus();
       s.setPointerCapture(e.pointerId);
-      drag = {card,path,startX:e.clientX,startY:e.clientY,origin:path?this.positions.get(path):this.offset};
+      drag = {path,group,add,multi,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
     };
     s.onpointermove = e=>{
       if (!drag) return;
-      const {card,path,origin,startX,startY} = drag;
+      const {origins,origin,startX,startY} = drag;
       const dx=e.clientX-startX, dy=e.clientY-startY;
       if (!drag.moved && Math.hypot(dx,dy)<4) return;
       drag.moved = true;
-      if (!card) {
+      if (origins.size) {
+        for (const [p,v] of origins) this.manual.set(p,{x:v.x+dx/this.zoom,y:v.y+dy/this.zoom});
+        for (const card of this.world.querySelectorAll('.tng-card')) {
+          const p = card.dataset.path;
+          if (!origins.has(p)) continue;
+          const pos = this.manual.get(p);
+          this.positions.set(p,pos);
+          card.style.left = pos.x+'px';
+          card.style.top = pos.y+'px';
+        }
+        for (const frame of this.world.querySelectorAll('.tng-frame')) frame.remove();
+        this.frames();
+        this.redrawLines();
+      } else if (drag.multi) {
+        drag.box ||= el(s,'div','tng-marquee');
+        const rect = s.getBoundingClientRect();
+        Object.assign(drag.box.style,{left:Math.min(startX,e.clientX)-rect.left+'px',
+          top:Math.min(startY,e.clientY)-rect.top+'px',width:Math.abs(dx)+'px',height:Math.abs(dy)+'px'});
+      } else {
         this.offset = {x:origin.x+dx,y:origin.y+dy};
         this.transform();
-      } else {
-        const pos = {x:origin.x+dx/this.zoom,y:origin.y+dy/this.zoom};
-        this.manual.set(path,pos);
-        this.positions.set(path,pos);
-        card.style.left = pos.x+'px';
-        card.style.top = pos.y+'px';
-        this.redrawLines();
       }
     };
-    s.onlostpointercapture = s.onpointercancel = ()=>{ drag = null; };
+    s.onlostpointercapture = s.onpointercancel = cancel;
     s.onpointerup = ()=>{
       if (!drag) return;
-      const {moved,path} = drag;
+      const {moved,path,group,origins,box,multi,add} = drag;
       drag = null;
-      if (moved) return;
+      if (box) {
+        const r = box.getBoundingClientRect();
+        box.remove();
+        const paths = new Set(add ? this.picked : []);
+        if (add && this.selected) paths.add(this.selected);
+        for (const card of this.world.querySelectorAll('.tng-card')) {
+          const b = card.getBoundingClientRect();
+          if (b.left<r.right && b.right>r.left && b.top<r.bottom && b.bottom>r.top) paths.add(card.dataset.path);
+        }
+        return this.selectMany(paths);
+      }
+      if (moved) { if (origins.size) this.persist(); return; }
+      if (group) return this.selectMany(group.paths.filter(p=>this.positions.has(p)));
       if (this.linking && path) return this.changeLink(this.selected,path).catch(report);
+      if (multi && path) {
+        const paths = new Set(this.picked);
+        if (this.selected) paths.add(this.selected);
+        if (paths.has(path)) paths.delete(path); else paths.add(path);
+        return this.selectMany(paths);
+      }
       this.clear();
       this.selected = path;
       this.draw();
@@ -470,7 +604,11 @@ class GraphView extends ItemView {
 
 module.exports = class TaskGraph extends Plugin {
   onload() {
-    this.registerView(TYPE,leaf=>new GraphView(leaf));
+    this.registerView(TYPE,leaf=>{
+      const view = new GraphView(leaf);
+      view.plugin = this;
+      return view;
+    });
     const open = async()=>{
       const ws = this.app.workspace;
       let leaf = ws.getLeavesOfType(TYPE)[0];
