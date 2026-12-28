@@ -1,0 +1,9 @@
+{
+  "id": "tasknotes-graph",
+  "name": "TaskNotes Graph",
+  "version": "0.1.0",
+  "minAppVersion": "1.12.2",
+  "description": "Explore nested tasks and manage dependencies in a graph powered by TaskNotes.",
+  "author": "Amin",
+  "isDesktopOnly": true
+}
