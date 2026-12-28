@@ -22,15 +22,18 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 - Drag cards to arrange them, drag the background to pan, and scroll to zoom. Use **More → Reset layout** to clear manual positions.
 - Shift-click several cards, or hold Shift while dragging a rectangle across the background. **Select** toggles the same controls without a keyboard. Drag a selected card to move the selection together. Escape exits selection mode.
 - Select two or more cards, enter a name and choose **Group**. Drag any individual card to resize its group frame automatically. Drag the group label to move all members. Click the label to rename, change the frame color or ungroup. Color changes save immediately. Reset group color restores the theme accent. Each task can belong to one visual group. Regroup moves selected members into a new group and removes empty groups.
+- Click the chevron beside a group name to collapse it. Click its summary to expand, or drag the summary to move the group. The state persists across sessions. Counts reflect the active filter. Open includes blocked tasks. The progress bar shows the completed fraction. Internal edges disappear and matching external links merge until expanded.
 - Open the graph once after upgrading to establish a baseline. Existing relationships stay as they are. Newly linked subtasks inherit their parent’s group. New dependency links work in either direction when just one endpoint is grouped. Already grouped cards stay where they are. Removing a link does not remove a group member.
 - Option-drag (Alt-drag on Windows or Linux) or choose **More → Detach from group** to opt a card out of automatic grouping. To opt back in, select it with another card and group them manually.
 - Press Option before or during a drag. A dashed amber border and Detach label preview the result. Release the pointer to confirm or press Escape to cancel and restore the original positions.
 - Group names, task paths, relationship history, opt-outs and manual positions are stored in the graph plugin’s data.json within the vault. They do not change TaskNotes projects or dependencies.
 
 ![Named group in the sample graph](docs/groups.png)
+
+![Collapsed group with external links](docs/collapsed.png)
 - Search keeps connected tasks visible. Use the filter to narrow the graph by status. Click refresh to reload tasks and fit the view.
 
-## Scope of v0.2.3
+## Scope of v0.3.0
 
 The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
 

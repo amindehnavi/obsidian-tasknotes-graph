@@ -204,3 +204,27 @@
   font-size:12px;
   font-weight:600;
 }
+.tng-frame button.tng-fold {
+  position:absolute;top:5px;left:8px;pointer-events:auto;
+  width:26px;height:26px;padding:4px;justify-content:center;
+}
+.tng-frame .tng-group-name {margin-inline-start:38px;max-width:calc(100% - 45px)}
+.tng-summary {
+  --accent:var(--group-color,var(--tng-purple));
+  position:absolute;
+  z-index:1;
+  box-sizing:border-box;
+  width:246px;height:80px;
+  display:flex;align-items:center;gap:6px;padding:8px 14px 8px 6px;
+  background:color-mix(in srgb,var(--accent) 12%,var(--background-secondary));
+  border:1px solid var(--accent);
+  border-radius:11px;
+  box-shadow:0 4px 0 -1px var(--background-secondary),0 5px 0 -1px var(--accent);
+  cursor:grab;
+}
+.tng-summary.match,.tng-summary:hover {outline:2px solid var(--accent)}
+.tng-summary .tng-name {white-space:nowrap;display:block;text-overflow:ellipsis}
+.tng-counts {display:flex;justify-content:space-between;font-size:11px;line-height:20px;color:var(--text-muted)}
+.tng-waiting {color:var(--tng-gold)}
+.tng-progress {margin-top:4px;background:var(--background-modifier-border-hover);border-radius:4px;overflow:hidden}
+.tng-progress div {background:var(--accent);height:4px}

@@ -351,12 +351,67 @@ class GraphView extends ItemView {
     });
     button(this.batch,'Deselect',()=>{ this.clear(); this.draw(); },'x',true);
   }
+  toggleGroup(group) {
+    group.collapsed = !group.collapsed;
+    this.clear();
+    this.draw();
+    return this.persist();
+  }
+  // Keep the unfolded positions intact. Only the displayed endpoints are merged.
+  foldGroups(visible,links,blocked,matches) {
+    this.folded = new Map();
+    this.summaries = new Map();
+    this.memberPositions = new Map(this.positions);
+    for (const [i,g] of this.groups.entries()) {
+      if (!g.collapsed) continue;
+      const paths = g.paths.filter(p=>visible.has(p));
+      if (!paths.length) continue;
+      const pt = paths.map(p=>this.positions.get(p)).sort((a,b)=>a.y-b.y || a.x-b.x)[0];
+      const open = paths.filter(p=>!this.done(this.data.nodes.get(p)));
+      const waiting = open.filter(p=>blocked.has(p)).length;
+      const card = el(this.world,'div','tng-summary');
+      card.dataset.group = String(i);
+      if (isHex(g.color)) card.style.setProperty('--group-color',g.color);
+      card.style.left = pt.x+'px';
+      card.style.top = pt.y+'px';
+      card.title = g.name+' · '+paths.length+' tasks · Drag to move';
+      card.classList.toggle('match',paths.some(p=>matches.has(p)));
+      button(card,'Expand '+g.name,()=>this.toggleGroup(g),'chevron-right',true);
+      const body = el(card,'div','tng-body');
+      el(body,'div','tng-name',g.name).dir = 'auto';
+      const counts = el(body,'div','tng-counts');
+      el(counts,'span','',open.length+' open');
+      el(counts,'span',waiting?'tng-waiting':'',waiting+' blocked');
+      el(counts,'span','',(paths.length-open.length)+' done');
+      const progress = el(body,'div','tng-progress');
+      el(progress,'div').style.width = (100*(paths.length-open.length)/paths.length)+'%';
+      for (const p of paths) {
+        this.folded.set(p,g);
+        this.positions.delete(p);
+      }
+      this.summaries.set(g,card);
+      this.positions.set(g,pt);
+    }
+    const seen = new Set(), result = [];
+    for (const link of links) {
+      const a = this.folded.get(link.a) || link.a, b = this.folded.get(link.b) || link.b;
+      if (a===b) continue;
+      const key = JSON.stringify([typeof a==='string'?a:this.groups.indexOf(a),
+        typeof b==='string'?b:this.groups.indexOf(b),link.kind]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push({a,b,kind:link.kind});
+    }
+    return result;
+  }
   frames(exclude) {
     for (const [i,g] of this.groups.entries()) {
+      if (g.collapsed) continue;
       const pts = g.paths.filter(p=>!exclude?.has(p)).map(p=>this.positions.get(p)).filter(Boolean);
       if (!pts.length) continue;
       const frame = el(this.world,'div','tng-frame');
       if (isHex(g.color)) frame.style.setProperty('--group-color',g.color);
+      button(frame,'Collapse '+g.name,()=>this.toggleGroup(g),'chevron-down',true).className = 'tng-fold';
       const label = el(frame,'div','tng-group-name',g.name+' · '+pts.length);
       label.dataset.group = String(i);
       label.dir = 'auto';
@@ -413,13 +468,14 @@ class GraphView extends ItemView {
     this.positions = layout(visible,links);
     for (const [p,v] of this.manual) if (visible.has(p)) this.positions.set(p,v);
     this.world.replaceChildren();
+    const displayed = this.foldGroups(visible,links,blocked,new Set(q?matches:[]));
     this.frames();
     this.hint.textContent = !visible.size ? 'No matching tasks' : this.linking ? 'Select the task blocked by “'+title(nodes.get(this.selected))+'” · Esc to cancel' : '';
     const layer = svg(this.world,'svg',{width:1,height:1});
     const id = this.markerId ||= 'tng-'+Math.random().toString(36).slice(2);
     const marker = svg(svg(layer,'defs',{}),'marker',{id,markerWidth:7,markerHeight:7,refX:6,refY:3,orient:'auto'});
     svg(marker,'path',{d:'M0 0 L6 3 L0 6 Z',fill:'var(--tng-gold)'});
-    this.lines = links.map(e=>{
+    this.lines = displayed.map(e=>{
       const attrs = {fill:'none',stroke:'var(--text-faint)','stroke-width':2};
       if (e.kind==='blockedBy') Object.assign(attrs,{stroke:'var(--tng-gold)','stroke-dasharray':'6 5','marker-end':'url(#'+id+')'});
       return {...e,line:svg(layer,'path',attrs)};
@@ -427,6 +483,7 @@ class GraphView extends ItemView {
     this.redrawLines();
     const cycle = this.statusCycle();
     for (const [p,v] of this.positions) {
+      if (this.summaries.has(p)) continue;
       const t = nodes.get(p), done = this.done(t);
       const card = el(this.world,'div','tng-card');
       card.dataset.path = p;
@@ -674,16 +731,16 @@ class GraphView extends ItemView {
     s.onpointerdown = e=>{
       if (e.button!==0 || e.target.closest('button,.tng-actions,.tng-controls,.tng-batch')) return;
       const path = e.target.closest('.tng-card')?.dataset.path;
-      const group = this.groups[e.target.closest('.tng-group-name')?.dataset.group];
+      const group = this.groups[e.target.closest('.tng-group-name,.tng-summary')?.dataset.group];
       const add = e.shiftKey || e.metaKey || e.ctrlKey;
       const multi = add || this.selecting;
       // A frame follows its members. Only the title or an explicit selection moves several.
       const paths = group ? group.paths : this.picked.has(path) ? [...this.picked] : path ? [path] : [];
-      const origins = new Map(paths.map(p=>[p,this.positions.get(p) || this.manual.get(p)]).filter(([,v])=>v));
+      const origins = new Map(paths.map(p=>[p,this.positions.get(p) || this.memberPositions.get(p) || this.manual.get(p)]).filter(([,v])=>v));
       s.focus();
       s.setPointerCapture(e.pointerId);
       const grouped = !!path && this.groups.some(g=>g.paths.some(p=>origins.has(p)));
-      drag = {path,group,add,multi,grouped,detach:e.altKey && grouped,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
+      drag = {path,group,summary:this.positions.get(group),add,multi,grouped,detach:e.altKey && grouped,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
     };
     s.onpointermove = e=>{
       if (!drag) return;
@@ -702,6 +759,13 @@ class GraphView extends ItemView {
           this.positions.set(p,pos);
           card.style.left = pos.x+'px';
           card.style.top = pos.y+'px';
+        }
+        if (drag.summary) {
+          const pt = {x:drag.summary.x+dx/this.zoom,y:drag.summary.y+dy/this.zoom};
+          this.positions.set(drag.group,pt);
+          const card = this.summaries.get(drag.group);
+          card.style.left = pt.x+'px';
+          card.style.top = pt.y+'px';
         }
         for (const frame of this.world.querySelectorAll('.tng-frame')) frame.remove();
         this.frames(drag.detach ? origins : null);
@@ -739,6 +803,7 @@ class GraphView extends ItemView {
         return this.detach([...origins.keys()]);
       }
       if (moved) { if (origins.size) this.persist(); return; }
+      if (group?.collapsed) return this.toggleGroup(group);
       if (group) {
         this.clear();
         this.editingGroup = group;

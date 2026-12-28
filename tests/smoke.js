@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
         Plugin:class {}, ItemView:class {registerEvent(){}},
         Notice:class {constructor(text){notices.push(text)}},
         Menu:class {addItem(fn){const item={setTitle(t){this.t=t;return this},onClick(f){window.options[this.t]=f}};fn(item)} showAtPosition(){}},
-        setIcon:(e,i)=>e.textContent=({palette:'◉',eraser:'◫',x:'×','lock-keyhole':'▣','calendar-days':'◫',flag:'⚑',check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
+        setIcon:(e,i)=>e.textContent=({'chevron-down':'⌄','chevron-right':'›',palette:'◉',eraser:'◫',x:'×','lock-keyhole':'▣','calendar-days':'◫',flag:'⚑',check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
       });
     });
     await page.addScriptTag({content:fs.readFileSync('main.js','utf8')});
@@ -156,6 +156,7 @@ const { chromium } = require('playwright');
     });
     await action('Select').click();
     await page.keyboard.press('Escape');
+    await page.evaluate(async()=>{ tasks[4].blockedBy=[{uid:'Design'}]; await view.refresh(); });
     await card('Wireframes').click({modifiers:['Shift']});
     await card('Final design').click({modifiers:['Shift']});
     assert.equal(await page.locator('.tng-card.selected').count(),2);
@@ -212,6 +213,35 @@ const { chromium } = require('playwright');
     assert.equal(await label.textContent(),'Design sprint · 2');
     assert.equal(await frameColor(),'#22bfa0');
     assert.equal(await page.evaluate(()=>view.manual.size),5);
+    await label.click();
+    await page.keyboard.press('Escape');
+    await page.evaluate(async()=>{
+      tasks[4].status='open';
+      await view.refresh();
+    });
+    const originals = await coords();
+    await action('Collapse Design sprint').click();
+    const summary=page.locator('.tng-summary');
+    assert.equal(await page.locator('.tng-card').count(),3);
+    assert.equal(await page.locator('.tng-world>svg>path').count(),5);
+    assert.equal(await summary.locator('.tng-counts span').allTextContents().then(x=>x.join(',')),'1 open,1 blocked,1 done');
+    assert.equal(await summary.evaluate(e=>e.style.getPropertyValue('--group-color')),'#22bfa0');
+    if (process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW+'.fold.png'});
+    await page.evaluate(async()=>{await view.saving;await view.onClose();await view.onOpen()});
+    assert.equal(await summary.count(),1);
+    await page.locator('select').selectOption({label:'Blocked'});
+    assert.equal(await summary.locator('.tng-counts span').last().textContent(),'0 done');
+    await page.locator('select').selectOption({label:'All tasks'});
+    const foldedBox=await summary.boundingBox();
+    await move(foldedBox.x+85,foldedBox.y+32,-26,20);
+    await action('Expand Design sprint').click();
+    const reopened=await coords();
+    reopened.forEach(([x,y,path],i)=>{
+      const member=['Final design.md','Wireframes.md'].includes(path);
+      assert.equal(Math.round(x-originals[i][0]),member?-26:0);
+      assert.equal(Math.round(y-originals[i][1]),member?20:0);
+    });
+    await page.evaluate(async()=>{tasks[4].blockedBy=[];await view.refresh()});
     await label.click();
     await page.getByPlaceholder('Group name').fill('New name');
     await action('Rename').click();
