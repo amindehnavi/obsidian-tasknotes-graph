@@ -33,7 +33,7 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 ![Collapsed group with external links](docs/collapsed.png)
 - Search keeps connected tasks visible. Use the filter to narrow the graph by status. Click refresh to reload tasks and fit the view.
 
-## Scope of v0.3.0
+## Scope of v0.3.1
 
 The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
 

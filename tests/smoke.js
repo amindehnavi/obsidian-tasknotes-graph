@@ -284,6 +284,36 @@ const { chromium } = require('playwright');
     await action('Ungroup').click();
     assert.equal(await label.count(),0);
     assert.equal(await page.locator('.tng-card').count(),8);
+    await action('Fit graph').click();
+    const dragCard = card('Design');
+    const start = await dragCard.boundingBox();
+    await page.evaluate(()=>{
+      view.stage.addEventListener('pointerdown', e=>window.dragId=e.pointerId,{once:true});
+    });
+    await page.mouse.move(start.x+65,start.y+25);
+    await page.mouse.down();
+    await page.mouse.move(start.x+85,start.y+35);
+    await page.evaluate(()=>view.stage.releasePointerCapture(window.dragId));
+    await page.mouse.move(start.x+130,start.y+55);
+    await page.mouse.up();
+    const released = await dragCard.boundingBox();
+    assert.equal(Math.round(released.x-start.x),65,'drop after capture loss');
+    assert.equal(Math.round(released.y-start.y),30);
+    await page.evaluate(async()=>{ await view.saving; await view.refresh(); });
+    assert.deepEqual(await dragCard.boundingBox(),released);
+    for (let i=0;i<10;i++) {
+      const current = await dragCard.boundingBox();
+      const dx = i%2 ? -27 : 27;
+      await page.mouse.move(current.x+65,current.y+25);
+      await page.mouse.down();
+      await page.mouse.move(current.x+65+dx,current.y+25);
+      if (i%2) await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+      else await page.evaluate(()=>view.refresh());
+      await page.mouse.up();
+      assert.equal(Math.round((await dragCard.boundingBox()).x-current.x),dx);
+    }
+    await page.evaluate(async()=>{await view.saving;await view.onClose();await view.onOpen()});
+    assert.deepEqual(await page.evaluate(()=>view.manual.get('Design.md')),await page.evaluate(()=>new Map(saved.positions).get('Design.md')));
     assert.deepEqual(errors,[]);
     console.log('Graph interaction checks passed');
   } finally { await browser.close(); }

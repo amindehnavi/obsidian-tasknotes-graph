@@ -198,7 +198,7 @@ class GraphView extends ItemView {
     this.registerEvent(this.app.vault.on('delete',file=>remap(file.path,null)));
     this.app.workspace.onLayoutReady(()=>{ if (!this.closed) this.refresh(true); });
   }
-  async onClose() { this.closed = true; clearTimeout(this.timer); this.seq++; }
+  async onClose() { this.stopDrag?.(); this.closed = true; clearTimeout(this.timer); this.seq++; }
   async refresh(fit=false) {
     const seq = ++this.seq;
     try {
@@ -699,7 +699,30 @@ class GraphView extends ItemView {
       this.scale(Math.exp(-e.deltaY*.002),e.clientX-r.left,e.clientY-r.top);
     };
     let drag;
+    const win = s.ownerDocument.defaultView;
+    // Capture can be lost when another control takes the pointer. Track the
+    // active pointer at window level until release, even outside the canvas.
+    const cleanup = ()=>{
+      win.removeEventListener('pointermove',move,true);
+      win.removeEventListener('pointerup',drop,true);
+      win.removeEventListener('pointercancel',interrupt,true);
+      win.removeEventListener('blur',interrupt);
+      if (drag && s.hasPointerCapture(drag.id)) s.releasePointerCapture(drag.id);
+    };
+    const interrupt = e=>{
+      if (!drag || (e?.pointerId!=null && e.pointerId!==drag.id)) return;
+      cleanup();
+      const last = drag;
+      drag = null;
+      last.box?.remove();
+      if (last.moved && last.origins.size) {
+        this.persist();
+        if (last.detach) this.draw();
+      }
+    };
+    this.stopDrag = interrupt;
     const cancel = ()=>{
+      cleanup();
       if (drag?.moved && drag.origins.size) {
         this.manual = drag.originalManual;
         this.draw();
@@ -729,7 +752,9 @@ class GraphView extends ItemView {
       }
     };
     s.onpointerdown = e=>{
-      if (e.button!==0 || e.target.closest('button,.tng-actions,.tng-controls,.tng-batch')) return;
+      if (e.button!==0 || !e.isPrimary || e.target.closest('button,.tng-actions,.tng-controls,.tng-batch')) return;
+      if (drag) interrupt();
+      e.preventDefault();
       const path = e.target.closest('.tng-card')?.dataset.path;
       const group = this.groups[e.target.closest('.tng-group-name,.tng-summary')?.dataset.group];
       const add = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -738,12 +763,17 @@ class GraphView extends ItemView {
       const paths = group ? group.paths : this.picked.has(path) ? [...this.picked] : path ? [path] : [];
       const origins = new Map(paths.map(p=>[p,this.positions.get(p) || this.memberPositions.get(p) || this.manual.get(p)]).filter(([,v])=>v));
       s.focus();
-      s.setPointerCapture(e.pointerId);
+      if (s.isConnected) s.setPointerCapture(e.pointerId);
+      win.addEventListener('pointermove',move,true);
+      win.addEventListener('pointerup',drop,true);
+      win.addEventListener('pointercancel',interrupt,true);
+      win.addEventListener('blur',interrupt);
       const grouped = !!path && this.groups.some(g=>g.paths.some(p=>origins.has(p)));
-      drag = {path,group,summary:this.positions.get(group),add,multi,grouped,detach:e.altKey && grouped,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
+      drag = {id:e.pointerId,path,group,summary:this.positions.get(group),add,multi,grouped,detach:e.altKey && grouped,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
     };
-    s.onpointermove = e=>{
-      if (!drag) return;
+    const move = e=>{
+      if (!drag || drag.id!==e.pointerId) return;
+      if (e.type==='pointermove' && !(e.buttons&1)) return interrupt(e);
       const {origins,origin,startX,startY} = drag;
       const dx=e.clientX-startX, dy=e.clientY-startY;
       if (!drag.moved && Math.hypot(dx,dy)<4) return;
@@ -780,9 +810,11 @@ class GraphView extends ItemView {
         this.transform();
       }
     };
-    s.onlostpointercapture = s.onpointercancel = cancel;
-    s.onpointerup = e=>{
-      if (!drag) return;
+    const drop = e=>{
+      if (!drag || drag.id!==e.pointerId) return;
+      // The final pointermove may have been coalesced before release.
+      move(e);
+      cleanup();
       checkDetach(e.altKey);
       if (drag.detach) this.hint.textContent = '';
       const {moved,path,group,origins,box,multi,add,detach} = drag;
