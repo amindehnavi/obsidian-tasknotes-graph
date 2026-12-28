@@ -133,8 +133,8 @@
 .tng-frame,.tng-marquee {
   position:absolute;
   pointer-events:none;
-  background:color-mix(in srgb,var(--tng-purple) 7%,transparent);
-  border:1px dashed color-mix(in srgb,var(--tng-purple) 75%,transparent);
+  background:color-mix(in srgb,var(--group-color,var(--tng-purple)) 7%,transparent);
+  border:1px dashed color-mix(in srgb,var(--group-color,var(--tng-purple)) 85%,transparent);
   border-radius:14px;
   box-sizing:border-box;
 }
@@ -168,7 +168,17 @@
   white-space:nowrap;
   font-size:13px;
 }
-.tng-batch input {width:140px}
+.tng-batch input:not([type=color]) {width:140px}
+.tng-batch:not(:empty) {max-width:96%;flex-wrap:wrap;justify-content:center}
+.tng-frame[style*="--group-color"] .tng-group-name::before {
+  content:"";
+  display:inline-block;
+  margin-inline-end:6px;
+  width:9px;
+  height:9px;
+  border-radius:50%;
+  background:var(--group-color);
+}
 .tng-actions.tng-palette {flex-direction:column;gap:6px;padding:7px 9px;z-index:6}
 .tng-swatches,.tng-modes,.tng-custom {display:flex;align-items:center;gap:6px}
 .tng-modes {width:100%;justify-content:space-between}

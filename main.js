@@ -207,7 +207,7 @@ class GraphView extends ItemView {
       this.hint.textContent = e.message;
     }
   }
-  clear() { this.selected = this.linking = null; this.picked.clear(); }
+  clear() { this.editingGroup = this.selected = this.linking = null; this.picked.clear(); }
   persist() {
     const data = {positions:[...this.manual],groups:this.groups.map(g=>({...g,paths:[...g.paths]}))};
     this.saving = this.saving.then(()=>this.plugin.saveData(data)).catch(report);
@@ -220,23 +220,53 @@ class GraphView extends ItemView {
   }
   groupControls() {
     this.batch.replaceChildren();
-    if (!this.picked.size) return;
-    const groups = this.groups.filter(g=>g.paths.some(p=>this.picked.has(p)));
-    const exact = groups.length===1 && groups[0].paths.length===this.picked.size && groups[0].paths.every(p=>this.picked.has(p));
-    el(this.batch,'span','',this.picked.size+' selected');
+    const editing = this.editingGroup;
+    if (!editing && !this.picked.size) return;
+    const groups = editing ? [editing] : this.groups.filter(g=>g.paths.some(p=>this.picked.has(p)));
+    const exact = !!editing || (groups.length===1 && groups[0].paths.length===this.picked.size && groups[0].paths.every(p=>this.picked.has(p)));
+    el(this.batch,'span','',editing?'Group':this.picked.size+' selected');
     if (this.picked.size>1 || exact) {
       const field = el(this.batch,'input');
       field.placeholder = 'Group name';
       field.maxLength = 60;
       field.dir = 'auto';
       if (exact) field.value = groups[0].name;
+      const colorLabel = el(this.batch,'label','tng-custom');
+      const picker = el(colorLabel,'input');
+      picker.type = 'color';
+      picker.setAttribute('aria-label','Group color');
+      picker.title = 'Group color';
+      el(colorLabel,'span','','Color');
+      const target = exact ? groups[0] : null;
+      let color = isHex(target?.color) ? target.color : null;
+      picker.value = color || '#9567ee';
+      const recolor = value=>{
+        color = value;
+        if (!target) return;
+        const frame = this.world.querySelector('[data-group="'+this.groups.indexOf(target)+'"]')?.parentElement;
+        if (value) frame?.style.setProperty('--group-color',value);
+        else frame?.style.removeProperty('--group-color');
+      };
+      const commitColor = ()=>{
+        if (!target) return;
+        if (color) target.color = color;
+        else delete target.color;
+        this.persist();
+      };
+      picker.oninput = ()=>recolor(picker.value);
+      picker.onchange = ()=>{ recolor(picker.value); commitColor(); };
+      button(this.batch,'Reset group color',()=>{
+        picker.value='#9567ee';
+        recolor(null);
+        commitColor();
+      },'rotate-ccw',true);
       const save = button(this.batch,exact?'Rename':groups.length?'Regroup':'Group',()=>{
         const name = field.value.trim() || 'Group '+(this.groups.length+1);
         if (exact) groups[0].name = name;
         else {
           for (const g of groups) g.paths = g.paths.filter(p=>!this.picked.has(p));
           this.groups = this.groups.filter(g=>g.paths.length>1);
-          this.groups.push({name,paths:[...this.picked]});
+          this.groups.push({name,color,paths:[...this.picked]});
           for (const p of this.picked) this.manual.set(p,this.positions.get(p));
         }
         this.clear(); this.draw(); return this.persist();
@@ -244,7 +274,8 @@ class GraphView extends ItemView {
       field.onkeydown = e=>{ if (e.key==='Enter' && !e.isComposing) save.click(); };
     }
     if (groups.length) button(this.batch,exact?'Ungroup':'Detach',()=>{
-      for (const g of groups) g.paths = g.paths.filter(p=>!this.picked.has(p));
+      if (editing) this.groups = this.groups.filter(g=>g!==editing);
+      else for (const g of groups) g.paths = g.paths.filter(p=>!this.picked.has(p));
       this.groups = this.groups.filter(g=>g.paths.length>1);
       this.clear(); this.draw(); return this.persist();
     });
@@ -255,6 +286,7 @@ class GraphView extends ItemView {
       const pts = g.paths.map(p=>this.positions.get(p)).filter(Boolean);
       if (!pts.length) continue;
       const frame = el(this.world,'div','tng-frame');
+      if (isHex(g.color)) frame.style.setProperty('--group-color',g.color);
       const label = el(frame,'div','tng-group-name',g.name+' · '+pts.length);
       label.dataset.group = String(i);
       label.dir = 'auto';
@@ -305,6 +337,7 @@ class GraphView extends ItemView {
     }));
     if (this.selected && !visible.has(this.selected)) this.clear();
     for (const p of this.picked) if (!visible.has(p)) this.picked.delete(p);
+    if (!this.groups.includes(this.editingGroup) || !this.editingGroup?.paths.some(p=>visible.has(p))) this.editingGroup = null;
     this.groupControls();
     const links = edges.filter(e=>visible.has(e.a) && visible.has(e.b));
     this.positions = layout(visible,links);
@@ -555,8 +588,8 @@ class GraphView extends ItemView {
       const group = this.groups[e.target.closest('.tng-group-name')?.dataset.group];
       const add = e.shiftKey || e.metaKey || e.ctrlKey;
       const multi = add || this.selecting;
-      const members = group || this.groups.find(g=>g.paths.includes(path));
-      const paths = group ? group.paths : this.picked.has(path) ? [...this.picked] : members?.paths || (path?[path]:[]);
+      // A frame follows its members. Only the title or an explicit selection moves several.
+      const paths = group ? group.paths : this.picked.has(path) ? [...this.picked] : path ? [path] : [];
       const origins = new Map(paths.map(p=>[p,this.positions.get(p) || this.manual.get(p)]).filter(([,v])=>v));
       s.focus();
       s.setPointerCapture(e.pointerId);
@@ -608,7 +641,11 @@ class GraphView extends ItemView {
         return this.selectMany(paths);
       }
       if (moved) { if (origins.size) this.persist(); return; }
-      if (group) return this.selectMany(group.paths.filter(p=>this.positions.has(p)));
+      if (group) {
+        this.clear();
+        this.editingGroup = group;
+        return this.draw();
+      }
       if (this.linking && path) return this.changeLink(this.selected,path).catch(report);
       if (multi && path) {
         const paths = new Set(this.picked);

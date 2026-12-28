@@ -21,13 +21,13 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 - Click a status circle to cycle **Open → In progress → Done → Open**. Other statuses enter at Open. If any of the three statuses are missing, the native TaskNotes toggle is used. Choose a specific status or open the note under **More**. Status and link changes write to your notes immediately through TaskNotes.
 - Drag cards to arrange them, drag the background to pan, and scroll to zoom. Use **More → Reset layout** to clear manual positions.
 - Shift-click several cards, or hold Shift while dragging a rectangle across the background. **Select** toggles the same controls without a keyboard. Drag a selected card to move the selection together. Escape exits selection mode.
-- Select two or more cards, enter a name and choose **Group**. Drag the label to move the group. Click the label with all members visible to rename or ungroup. Each task can belong to one visual group. Regroup moves selected members into a new group and dissolves groups left with fewer than two members.
+- Select two or more cards, enter a name and choose **Group**. Drag any individual card to resize its group frame automatically. Drag the group label to move all members. Click the label to rename, change the frame color or ungroup. Color changes save immediately. Reset group color restores the theme accent. Each task can belong to one visual group. Regroup moves selected members into a new group and dissolves groups left with fewer than two members.
 - Group names, task paths and manual positions are stored in the graph plugin’s data.json within the vault. They do not change TaskNotes projects or dependencies.
 
 ![Named group in the sample graph](docs/groups.png)
 - Search keeps connected tasks visible. Use the filter to narrow the graph by status. Click refresh to reload tasks and fit the view.
 
-## Scope of v0.2.0
+## Scope of v0.2.1
 
 The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
 
