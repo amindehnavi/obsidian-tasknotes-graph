@@ -126,6 +126,8 @@ class GraphView extends ItemView {
     const saved = await this.plugin.loadData() || {};
     this.manual = new Map(saved.positions || []);
     this.groups = saved.groups || [];
+    this.knownLinks = saved.links;
+    this.detached = new Set(saved.detached || []);
     this.picked = new Set();
     this.selecting = this.fitted = false;
     this.clear();
@@ -173,6 +175,12 @@ class GraphView extends ItemView {
     const remap = (old,path)=>{
       if (!old || old===path) return;
       let changed = false;
+      if (this.detached.delete(old)) {
+        if (path) this.detached.add(path);
+        changed = true;
+      }
+      if (this.knownLinks) this.knownLinks = this.knownLinks.map(([a,b,k])=>
+        [a===old?path:a,b===old?path:b,k]).filter(([a,b])=>a && b);
       if (this.manual.has(old)) {
         if (path) this.manual.set(path,this.manual.get(old));
         this.manual.delete(old);
@@ -182,7 +190,7 @@ class GraphView extends ItemView {
         group.paths = group.paths.map(p=>p===old?path:p).filter(Boolean);
         changed = true;
       }
-      this.groups = this.groups.filter(g=>g.paths.length>1);
+      this.groups = this.groups.filter(g=>g.paths.length>0);
       if (changed) this.persist();
       queue();
     };
@@ -198,6 +206,7 @@ class GraphView extends ItemView {
       const tasks = await this.tn.cacheManager.getAllTasks();
       if (seq !== this.seq) return;
       this.data = graph(tasks.filter(t=>!t.archived),this.resolve.bind(this));
+      this.inheritGroups();
       if (this.selected && !this.data.nodes.has(this.selected)) this.clear();
       this.draw(fit || !this.fitted);
     } catch (e) {
@@ -208,8 +217,68 @@ class GraphView extends ItemView {
     }
   }
   clear() { this.editingGroup = this.selected = this.linking = null; this.picked.clear(); }
+  inheritGroups() {
+    // Snapshot relationships before filters so opening a filter never adds members.
+    const {nodes,edges} = this.data;
+    const key = link=>JSON.stringify(link);
+    const links = edges.map(({a,b,kind})=>[a,b,kind]);
+    const prior = new Set((this.knownLinks || []).map(key));
+    const fresh = this.knownLinks ? links.filter(l=>!prior.has(key(l))) : [];
+    // Preserve known edges during a partial cache load or while an endpoint is archived.
+    for (const old of this.knownLinks || []) {
+      if (!nodes.has(old[0]) || !nodes.has(old[1])) links.push(old);
+    }
+    const changed = !this.knownLinks || fresh.length || links.length!==prior.size;
+    this.knownLinks = links;
+    if (!changed || !this.groups.length) return;
+    const owners = new Map();
+    for (const group of this.groups) for (const p of group.paths) owners.set(p,group);
+    const occupied = layout([...nodes.keys()],edges);
+    for (const [p,v] of this.manual) occupied.set(p,v);
+    // Apply new edges in waves so a batch of nested tasks works in any file order.
+    let added = true;
+    while (added) {
+      added = false;
+      const candidates = new Map();
+      const offer = (from,to,direction)=>{
+        const group = owners.get(from);
+        if (!group || owners.has(to) || this.detached.has(to)) return;
+        const previous = candidates.get(to);
+        if (!previous) candidates.set(to,{group,from,direction});
+        else if (previous.group!==group) previous.conflict = true;
+      };
+      for (const [a,b,kind] of fresh) {
+        offer(a,b,1);
+        if (kind==='blockedBy') offer(b,a,-1);
+      }
+      for (const [p,{group,from,direction,conflict}] of candidates) {
+        if (conflict) continue;
+        owners.set(p,group);
+        group.paths.push(p);
+        added = true;
+        const anchor = occupied.get(from);
+        const point = {x:anchor.x+direction*DX,y:anchor.y};
+        occupied.delete(p);
+        while ([...occupied.values()].some(v=>Math.abs(v.x-point.x)<W+24 && Math.abs(v.y-point.y)<H+48)) point.y+=DY;
+        occupied.set(p,point);
+        this.manual.set(p,point);
+      }
+    }
+    this.persist();
+  }
+  detach(paths) {
+    for (const p of paths) {
+      if (!this.groups.some(g=>g.paths.includes(p))) continue;
+      this.detached.add(p);
+      for (const g of this.groups) g.paths = g.paths.filter(member=>member!==p);
+    }
+    this.groups = this.groups.filter(g=>g.paths.length);
+    this.clear();
+    this.draw();
+    return this.persist();
+  }
   persist() {
-    const data = {positions:[...this.manual],groups:this.groups.map(g=>({...g,paths:[...g.paths]}))};
+    const data = {links:this.knownLinks,detached:[...this.detached],positions:[...this.manual],groups:this.groups.map(g=>({...g,paths:[...g.paths]}))};
     this.saving = this.saving.then(()=>this.plugin.saveData(data)).catch(report);
     return this.saving;
   }
@@ -265,7 +334,8 @@ class GraphView extends ItemView {
         if (exact) groups[0].name = name;
         else {
           for (const g of groups) g.paths = g.paths.filter(p=>!this.picked.has(p));
-          this.groups = this.groups.filter(g=>g.paths.length>1);
+          this.groups = this.groups.filter(g=>g.paths.length>0);
+          for (const p of this.picked) this.detached.delete(p);
           this.groups.push({name,color,paths:[...this.picked]});
           for (const p of this.picked) this.manual.set(p,this.positions.get(p));
         }
@@ -275,8 +345,8 @@ class GraphView extends ItemView {
     }
     if (groups.length) button(this.batch,exact?'Ungroup':'Detach',()=>{
       if (editing) this.groups = this.groups.filter(g=>g!==editing);
-      else for (const g of groups) g.paths = g.paths.filter(p=>!this.picked.has(p));
-      this.groups = this.groups.filter(g=>g.paths.length>1);
+      else return this.detach([...this.picked]);
+      this.groups = this.groups.filter(g=>g.paths.length>0);
       this.clear(); this.draw(); return this.persist();
     });
     button(this.batch,'Deselect',()=>{ this.clear(); this.draw(); },'x',true);
@@ -492,6 +562,7 @@ class GraphView extends ItemView {
     const more = button(bar,'More',()=>{
       const menu = new Menu();
       const add = (name,fn)=>menu.addItem(i=>i.setTitle(name).onClick(()=>Promise.resolve().then(fn).catch(report)));
+      if (this.groups.some(g=>g.paths.includes(t.path))) add('Detach from group',()=>this.detach([t.path]));
       add('Open note',()=>this.app.workspace.openLinkText(t.path,'',true));
       for (const s of this.tn.settings.customStatuses || []) {
         if (s.value!==t.status) add('Status · '+s.label,()=>this.write(t.path,current=>this.tn.updateTaskProperty(current,'status',s.value)));
@@ -593,7 +664,7 @@ class GraphView extends ItemView {
       const origins = new Map(paths.map(p=>[p,this.positions.get(p) || this.manual.get(p)]).filter(([,v])=>v));
       s.focus();
       s.setPointerCapture(e.pointerId);
-      drag = {path,group,add,multi,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
+      drag = {path,group,add,multi,detach:e.altKey && !!path,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
     };
     s.onpointermove = e=>{
       if (!drag) return;
@@ -627,7 +698,7 @@ class GraphView extends ItemView {
     s.onlostpointercapture = s.onpointercancel = cancel;
     s.onpointerup = ()=>{
       if (!drag) return;
-      const {moved,path,group,origins,box,multi,add} = drag;
+      const {moved,path,group,origins,box,multi,add,detach} = drag;
       drag = null;
       if (box) {
         const r = box.getBoundingClientRect();
@@ -640,6 +711,7 @@ class GraphView extends ItemView {
         }
         return this.selectMany(paths);
       }
+      if (moved && detach) return this.detach([...origins.keys()]);
       if (moved) { if (origins.size) this.persist(); return; }
       if (group) {
         this.clear();

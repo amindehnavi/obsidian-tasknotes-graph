@@ -205,9 +205,36 @@ const { chromium } = require('playwright');
     await label.click();
     await action('Reset group color').click();
     assert.equal(await frameColor(),'');
+    await page.evaluate(async()=>{
+      tasks.push({title:'Child',path:'Child.md',projects:['[[Final design]]'],status:'open'});
+      tasks.push({title:'Prerequisite',path:'Prerequisite.md',status:'open'});
+      tasks[3].blockedBy=[{uid:'Prerequisite'}];
+      await view.refresh(true);
+    });
+    assert.equal(await label.textContent(),'New name · 4');
+    assert.equal(await page.evaluate(()=>view.groups[0].paths.includes('Build site.md')),false);
+    await card('Child').click();
+    await action('More').click();
+    await page.evaluate(()=>options['Detach from group']());
+    assert.equal(await label.textContent(),'New name · 3');
+    const prereq = await card('Prerequisite').boundingBox();
+    await page.keyboard.down('Alt');
+    await move(prereq.x+50,prereq.y+25,15,12);
+    await page.keyboard.up('Alt');
+    assert.equal(await label.textContent(),'New name · 2');
+    await page.evaluate(async()=>{
+      await view.saving;
+      await view.onClose();
+      tasks[5].blockedBy=[{uid:'Wireframes'}];
+      tasks.push({title:'Follower',path:'Follower.md',status:'open',blockedBy:[{uid:'Final design'}]});
+      await view.onOpen();
+    });
+    assert.equal(await label.textContent(),'New name · 3');
+    assert.deepEqual(await page.evaluate(()=>view.groups[0].paths.slice().sort()),['Final design.md','Follower.md','Wireframes.md']);
+    await label.click();
     await action('Ungroup').click();
     assert.equal(await label.count(),0);
-    assert.equal(await page.locator('.tng-card').count(),5);
+    assert.equal(await page.locator('.tng-card').count(),8);
     assert.deepEqual(errors,[]);
     console.log('Graph interaction checks passed');
   } finally { await browser.close(); }
