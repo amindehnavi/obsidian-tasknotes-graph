@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
         Plugin:class {}, ItemView:class {registerEvent(){}},
         Notice:class {constructor(text){notices.push(text)}},
         Menu:class {addItem(fn){const item={setTitle(t){this.t=t;return this},onClick(f){window.options[this.t]=f}};fn(item)} showAtPosition(){}},
-        setIcon:(e,i)=>e.textContent=({'chevron-down':'⌄','chevron-right':'›',palette:'◉',eraser:'◫',x:'×','lock-keyhole':'▣','calendar-days':'◫',flag:'⚑',check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
+        setIcon:(e,i)=>e.textContent=({'scan-eye':'◎','chevron-down':'⌄','chevron-right':'›',palette:'◉',eraser:'◫',x:'×','lock-keyhole':'▣','calendar-days':'◫',flag:'⚑',check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
       });
     });
     await page.addScriptTag({content:fs.readFileSync('main.js','utf8')});
@@ -232,6 +232,28 @@ const { chromium } = require('playwright');
     await page.locator('select').selectOption({label:'Blocked'});
     assert.equal(await summary.locator('.tng-counts span').last().textContent(),'0 done');
     await page.locator('select').selectOption({label:'All tasks'});
+    const originalCamera = await page.evaluate(()=>[view.zoom,view.offset]);
+    await card('Design').click();
+    await action('Focus dependencies').click();
+    assert.equal(await summary.count(),0);
+    assert.equal(await page.locator('.tng-card.tng-after').count(),2);
+    assert.equal(await page.locator('.tng-card.tng-muted').count(),2);
+    const depth = page.getByLabel('Dependency depth');
+    await depth.selectOption('1');
+    assert.equal(await page.locator('.tng-card.tng-after').count(),1);
+    await card('Final design').click();
+    await action('Focus dependencies').click();
+    assert.equal(await page.locator('.tng-card.tng-before').count(),1);
+    assert.equal(await page.locator('.tng-card.tng-after').count(),1);
+    await depth.selectOption('Infinity');
+    if (process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW+'.focus.png'});
+    await page.keyboard.press('Escape');
+    assert.equal(await summary.count(),1);
+    assert.deepEqual(await page.evaluate(()=>[view.zoom,view.offset]),originalCamera);
+    await card('Website launch').click();
+    await action('Focus dependencies').click();
+    assert.match(await page.locator('.tng-focus-bar').textContent(),/No dependency links/);
+    await action('Exit focus').click();
     const foldedBox=await summary.boundingBox();
     await move(foldedBox.x+85,foldedBox.y+32,-26,20);
     await action('Expand Design sprint').click();

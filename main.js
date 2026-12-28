@@ -129,6 +129,8 @@ class GraphView extends ItemView {
     this.knownLinks = saved.links;
     this.detached = new Set(saved.detached || []);
     this.picked = new Set();
+    this.focusPath = this.focusSet = this.previousView = null;
+    this.depth = 2;
     this.selecting = this.fitted = false;
     this.clear();
     this.saving = Promise.resolve();
@@ -153,12 +155,14 @@ class GraphView extends ItemView {
     this.selectMode.title = 'Select cards or drag a box · Shift for multiple';
     button(bar,'Refresh',()=>this.refresh(true),'refresh-cw',true);
     button(bar,'Task',()=>this.create(),'plus').classList.add('mod-cta');
+    this.focusBar = el(root,'div','tng-focus-bar');
+    this.focusBar.onkeydown = e=>{ if (e.key==='Escape') this.exitFocus(); };
     const stage = this.stage = el(root,'div','tng-stage');
     stage.tabIndex = 0;
     this.world = el(stage,'div','tng-world');
     this.batch = el(stage,'div','tng-batch');
     this.hint = el(stage,'div','tng-hint');
-    const legend = el(stage,'div','tng-legend');
+    const legend = this.legend = el(stage,'div','tng-legend');
     el(legend,'span','','Subtask');
     el(legend,'span','','Blocks');
     const controls = el(stage,'div','tng-controls');
@@ -363,7 +367,7 @@ class GraphView extends ItemView {
     this.summaries = new Map();
     this.memberPositions = new Map(this.positions);
     for (const [i,g] of this.groups.entries()) {
-      if (!g.collapsed) continue;
+      if (!g.collapsed || g.paths.some(p=>this.focusSet?.has(p))) continue;
       const paths = g.paths.filter(p=>visible.has(p));
       if (!paths.length) continue;
       const pt = paths.map(p=>this.positions.get(p)).sort((a,b)=>a.y-b.y || a.x-b.x)[0];
@@ -371,6 +375,7 @@ class GraphView extends ItemView {
       const waiting = open.filter(p=>blocked.has(p)).length;
       const card = el(this.world,'div','tng-summary');
       card.dataset.group = String(i);
+      if (this.focusPath) card.classList.add('tng-muted');
       if (isHex(g.color)) card.style.setProperty('--group-color',g.color);
       card.style.left = pt.x+'px';
       card.style.top = pt.y+'px';
@@ -405,6 +410,7 @@ class GraphView extends ItemView {
     return result;
   }
   frames(exclude) {
+    if (this.focusPath) return;
     for (const [i,g] of this.groups.entries()) {
       if (g.collapsed) continue;
       const pts = g.paths.filter(p=>!exclude?.has(p)).map(p=>this.positions.get(p)).filter(Boolean);
@@ -440,10 +446,76 @@ class GraphView extends ItemView {
       return next ? this.tn.updateTaskProperty(task,'status',next.value) : this.tn.toggleTaskStatus(task);
     });
   }
+  focusTask(path) {
+    if (!this.focusPath) this.previousView = {zoom:this.zoom,offset:{...this.offset}};
+    this.clear();
+    if (this.selecting) this.selectMode.click();
+    this.focusPath = path;
+    this.draw(true);
+    this.stage.focus();
+  }
+  exitFocus() {
+    if (!this.focusPath) return;
+    this.focusPath = null;
+    this.clear();
+    Object.assign(this,this.previousView);
+    this.draw();
+    this.transform();
+    this.stage.focus();
+  }
+  focusControls(nodes,edges) {
+    const bar = this.focusBar;
+    bar.replaceChildren();
+    this.focusSet = null;
+    const root = this.focusPath;
+    this.search.disabled = this.filter.disabled = this.selectMode.disabled = !!root;
+    this.legend.style.display = root?'none':'';
+    if (!root) return;
+    const upstream = new Map(), downstream = new Map();
+    const add = (map,a,b)=>{
+      if (!map.has(a)) map.set(a,[]);
+      map.get(a).push(b);
+    };
+    for (const {a,b,kind} of edges) if (kind==='blockedBy') {
+      add(upstream,b,a);
+      add(downstream,a,b);
+    }
+    const walk = graph=>{
+      const distance = new Map([[root,0]]);
+      for (const [path,step] of distance) {
+        if (step>=this.depth) continue;
+        for (const next of graph.get(path) || []) {
+          if (!distance.has(next)) distance.set(next,step+1);
+        }
+      }
+      distance.delete(root);
+      return distance;
+    };
+    this.before = walk(upstream);
+    this.after = walk(downstream);
+    this.focusSet = new Set([root,...this.before.keys(),...this.after.keys()]);
+    const name = el(bar,'strong','',title(nodes.get(root)));
+    name.dir = 'auto';
+    name.title = title(nodes.get(root));
+    el(bar,'span','tng-before',this.before.size+(this.before.size===1?' prerequisite':' prerequisites'));
+    el(bar,'span','tng-after',this.after.size+(this.after.size===1?' dependent':' dependents'));
+    if (this.focusSet.size===1) el(bar,'span','','No dependency links');
+    const depth = el(bar,'select');
+    depth.setAttribute('aria-label','Dependency depth');
+    for (const n of [1,2,3,Infinity]) {
+      const opt = el(depth,'option','',n===Infinity?'All levels':n===1?'1 level':n+' levels');
+      opt.value = String(n);
+      opt.selected = n===this.depth;
+    }
+    depth.onchange = ()=>{ this.depth=Number(depth.value); this.draw(true); this.stage.focus(); };
+    button(bar,'Exit focus',()=>this.exitFocus(),'x');
+  }
   draw(fit=false) {
     if (!this.data) return;
     const {nodes,edges} = this.data;
-    const q = this.search.value.trim().toLowerCase();
+    if (this.focusPath && !nodes.has(this.focusPath)) return this.exitFocus();
+    this.focusControls(nodes,edges);
+    const q = this.focusPath ? '' : this.search.value.trim().toLowerCase();
     const matches = [...nodes.keys()].filter(p=>title(nodes.get(p)).toLowerCase().includes(q));
     const related = q ? new Set() : null;
     if (q) for (const p of matches) {
@@ -456,6 +528,7 @@ class GraphView extends ItemView {
       blocked.get(b).push(title(nodes.get(a)));
     }
     const visible = new Set([...nodes.keys()].filter(p=>{
+      if (this.focusPath) return true;
       if (related && !related.has(p)) return false;
       const done = this.done(nodes.get(p));
       return [true,!done,!done && blocked.has(p),done][this.filter.selectedIndex];
@@ -475,9 +548,24 @@ class GraphView extends ItemView {
     const id = this.markerId ||= 'tng-'+Math.random().toString(36).slice(2);
     const marker = svg(svg(layer,'defs',{}),'marker',{id,markerWidth:7,markerHeight:7,refX:6,refY:3,orient:'auto'});
     svg(marker,'path',{d:'M0 0 L6 3 L0 6 Z',fill:'var(--tng-gold)'});
+    const blueId = id+'-blue';
+    if (this.focusPath) {
+      const blue = marker.cloneNode(true);
+      blue.id = blueId;
+      blue.firstChild.setAttribute('fill','var(--tng-blue)');
+      marker.parentElement.append(blue);
+    }
     this.lines = displayed.map(e=>{
       const attrs = {fill:'none',stroke:'var(--text-faint)','stroke-width':2};
       if (e.kind==='blockedBy') Object.assign(attrs,{stroke:'var(--tng-gold)','stroke-dasharray':'6 5','marker-end':'url(#'+id+')'});
+      if (this.focusSet) {
+        const relevant = e.kind==='blockedBy' && this.focusSet.has(e.a) && this.focusSet.has(e.b);
+        if (!relevant) attrs.opacity = .08;
+        else {
+          attrs['stroke-width'] = 2.5;
+          if (this.after.has(e.b)) Object.assign(attrs,{stroke:'var(--tng-blue)','marker-end':'url(#'+blueId+')'});
+        }
+      }
       return {...e,line:svg(layer,'path',attrs)};
     });
     this.redrawLines();
@@ -487,6 +575,8 @@ class GraphView extends ItemView {
       const t = nodes.get(p), done = this.done(t);
       const card = el(this.world,'div','tng-card');
       card.dataset.path = p;
+      if (this.focusSet) card.classList.add(p===this.focusPath?'tng-root':
+        this.before.has(p)?'tng-before':this.after.has(p)?'tng-after':'tng-muted');
       const color = this.app.metadataCache.getCache?.(p)?.frontmatter?.taskGraphColor;
       this.paint(card,color,t);
       card.style.left = v.x+'px';
@@ -611,6 +701,7 @@ class GraphView extends ItemView {
   }
   toolbar(card,t) {
     const bar = el(card,'div','tng-actions');
+    button(bar,'Focus dependencies',()=>this.focusTask(t.path),'scan-eye',true);
     button(bar,'Edit',()=>this.tn.openTaskEditModal(t,()=>this.refresh()),'pencil');
     const palette = button(bar,'Card color',()=>this.palette(bar,card,t),'palette',true);
     palette.className = 'tng-color-action';
@@ -671,7 +762,8 @@ class GraphView extends ItemView {
     });
   }
   fit() {
-    const pts = [...(this.positions?.values() || [])];
+    const pts = this.focusSet ? [...this.focusSet].map(p=>this.positions.get(p)).filter(Boolean)
+      : [...(this.positions?.values() || [])];
     if (!pts.length || !this.stage.clientWidth || !this.stage.clientHeight) return;
     const minX = Math.min(...pts.map(v=>v.x)), minY = Math.min(...pts.map(v=>v.y));
     const w = Math.max(...pts.map(v=>v.x))-minX+W, h = Math.max(...pts.map(v=>v.y))-minY+H;
@@ -746,6 +838,7 @@ class GraphView extends ItemView {
     s.onkeydown = e=>{
       if (e.key==='Alt') checkDetach(true);
       if (e.key==='Escape') {
+        if (this.focusPath && !drag && !this.linking && !this.selected) return this.exitFocus();
         cancel();
         if (this.selecting) this.selectMode.click();
         this.clear(); this.draw();
@@ -757,7 +850,7 @@ class GraphView extends ItemView {
       e.preventDefault();
       const path = e.target.closest('.tng-card')?.dataset.path;
       const group = this.groups[e.target.closest('.tng-group-name,.tng-summary')?.dataset.group];
-      const add = e.shiftKey || e.metaKey || e.ctrlKey;
+      const add = !this.focusPath && (e.shiftKey || e.metaKey || e.ctrlKey);
       const multi = add || this.selecting;
       // A frame follows its members. Only the title or an explicit selection moves several.
       const paths = group ? group.paths : this.picked.has(path) ? [...this.picked] : path ? [path] : [];
@@ -835,6 +928,8 @@ class GraphView extends ItemView {
         return this.detach([...origins.keys()]);
       }
       if (moved) { if (origins.size) this.persist(); return; }
+      if (this.focusPath && group?.collapsed) return;
+      if (this.focusPath && path && !this.linking && !this.focusSet.has(path)) return this.focusTask(path);
       if (group?.collapsed) return this.toggleGroup(group);
       if (group) {
         this.clear();

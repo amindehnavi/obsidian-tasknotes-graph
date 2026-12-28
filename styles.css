@@ -228,3 +228,25 @@
 .tng-waiting {color:var(--tng-gold)}
 .tng-progress {margin-top:4px;background:var(--background-modifier-border-hover);border-radius:4px;overflow:hidden}
 .tng-progress div {background:var(--accent);height:4px}
+.tng {--tng-blue:#529df6}
+.tng-focus-bar:not(:empty) {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:14px;
+  padding:7px 14px;
+  background:var(--background-secondary);
+  border-bottom:1px solid var(--background-modifier-border);
+  font-size:13px;
+}
+.tng-focus-bar strong {max-width:30%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tng-focus-bar select {margin-inline-start:auto}
+.tng-focus-bar .tng-before {color:var(--tng-gold)}
+.tng-focus-bar .tng-after {color:var(--tng-blue)}
+.tng-card.tng-root {outline:3px solid var(--tng-purple);z-index:1}
+.tng-card.tng-before {outline:2px solid var(--tng-gold)}
+.tng-card.tng-after {outline:2px solid var(--tng-blue)}
+.tng-card.selected {z-index:3}
+.tng-muted {opacity:.15}
+.tng-muted:hover {opacity:.6}
+.tng-muted button {pointer-events:none}
