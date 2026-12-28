@@ -34,8 +34,8 @@ const { chromium } = require('playwright');
       const tn = {
         cacheManager:{getAllTasks:async()=>tasks,getTaskInfo:async p=>tasks.find(t=>t.path===p)},
         statusManager:{isCompletedStatus:s=>s==='done',getStatusConfig:s=>({color:s==='in-progress'?'#ad80ff':'#aaa'})},
-        settings:{customStatuses:[],customPriorities:[{value:'high',label:'High',color:'#ff7777'},{value:'normal',label:'Normal',color:'#ffaa00'}]},
-        updateTaskProperty:(t,k,v)=>{t[k]=v},toggleTaskStatus:t=>{t.status='done'},
+        settings:{customStatuses:['none','open','in-progress','done'].map(value=>({id:value,value})),customPriorities:[{value:'high',label:'High',color:'#ff7777'},{value:'normal',label:'Normal',color:'#ffaa00'}]},
+        updateTaskProperty:(t,k,v)=>{t[k]=v},toggleTaskStatus:()=>{throw Error('Unexpected two-state toggle')},
         openTaskCreationModal:v=>{window.created=v},openTaskEditModal:t=>{window.edited=t.title}
       };
       const plugin = new module.exports();
@@ -81,6 +81,14 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('small').count(),1);
     await card('Final design').locator('button.tng-status').click();
     assert.equal(await page.locator('small').count(),0);
+    const circle = card('Final design').locator('button.tng-status');
+    for (const [expected,blocked] of [['open',1],['in-progress',1],['done',0],['open',1],['in-progress',1],['done',0]]) {
+      await circle.click();
+      assert.equal(await page.evaluate(()=>tasks[4].status),expected);
+      assert.equal(await circle.evaluate(e=>e.classList.contains('in-progress')),expected==='in-progress');
+      assert.equal(await circle.evaluate(e=>e.classList.contains('done')),expected==='done');
+      assert.equal(await page.locator('small').count(),blocked);
+    }
     await page.locator('select').selectOption({label:'Completed'});
     assert.equal(await page.locator('.tng-card').count(),2);
     await page.locator('select').selectOption({label:'All tasks'});

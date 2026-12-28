@@ -173,6 +173,23 @@ class GraphView extends ItemView {
   }
   clear() { this.selected = this.linking = null; }
   done(t) { return this.tn.statusManager.isCompletedStatus(t.status); }
+  statusCycle() {
+    const statuses = this.tn.settings.customStatuses || [];
+    const sequence = ['open','in-progress','done'].map(key=>
+      statuses.find(s=>s.id===key) || statuses.find(s=>s.value===key));
+    return sequence.every(s=>s?.value) ? sequence : null;
+  }
+  nextStatus(task,cycle) {
+    if (!cycle) return null;
+    const index = cycle.findIndex(s=>s.value===task.status);
+    return cycle[(index+1)%cycle.length];
+  }
+  cycleStatus(path) {
+    return this.write(path,task=>{
+      const next = this.nextStatus(task,this.statusCycle());
+      return next ? this.tn.updateTaskProperty(task,'status',next.value) : this.tn.toggleTaskStatus(task);
+    });
+  }
   draw(fit=false) {
     if (!this.data) return;
     const {nodes,edges} = this.data;
@@ -209,6 +226,7 @@ class GraphView extends ItemView {
       return {...e,line:svg(layer,'path',attrs)};
     });
     this.redrawLines();
+    const cycle = this.statusCycle();
     for (const [p,v] of this.positions) {
       const t = nodes.get(p), done = this.done(t);
       const card = el(this.world,'div','tng-card');
@@ -217,13 +235,15 @@ class GraphView extends ItemView {
       card.style.top = v.y+'px';
       card.classList.toggle('selected',p===this.selected);
       card.classList.toggle('match',!!q && matches.includes(p));
-      const status = button(card,'Change status',()=>this.write(p,t=>this.tn.toggleTaskStatus(t)),done?'check':null,true);
+      const status = button(card,'Change status',()=>this.cycleStatus(p),done?'check':null,true);
       status.className = 'tng-status';
-      status.title = t.status;
+      const next = this.nextStatus(t,cycle);
+      status.title = next ? t.status+' → '+(next.label || next.value) : t.status;
+      status.setAttribute('aria-label','Change status: '+status.title);
       if (done) status.classList.add('done');
       else {
         status.style.setProperty('--state',this.tn.statusManager.getStatusConfig(t.status)?.color || 'var(--text-muted)');
-        if (t.status==='in-progress') status.classList.add('in-progress');
+        if (t.status===(cycle?.[1].value || 'in-progress')) status.classList.add('in-progress');
       }
       const body = el(card,'div','tng-body');
       const name = el(body,'div','tng-name',title(t));
