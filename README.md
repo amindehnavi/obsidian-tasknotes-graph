@@ -24,12 +24,13 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 - Select two or more cards, enter a name and choose **Group**. Drag any individual card to resize its group frame automatically. Drag the group label to move all members. Click the label to rename, change the frame color or ungroup. Color changes save immediately. Reset group color restores the theme accent. Each task can belong to one visual group. Regroup moves selected members into a new group and removes empty groups.
 - Open the graph once after upgrading to establish a baseline. Existing relationships stay as they are. Newly linked subtasks inherit their parent’s group. New dependency links work in either direction when just one endpoint is grouped. Already grouped cards stay where they are. Removing a link does not remove a group member.
 - Option-drag (Alt-drag on Windows or Linux) or choose **More → Detach from group** to opt a card out of automatic grouping. To opt back in, select it with another card and group them manually.
+- Press Option before or during a drag. A dashed amber border and Detach label preview the result. Release the pointer to confirm or press Escape to cancel and restore the original positions.
 - Group names, task paths, relationship history, opt-outs and manual positions are stored in the graph plugin’s data.json within the vault. They do not change TaskNotes projects or dependencies.
 
 ![Named group in the sample graph](docs/groups.png)
 - Search keeps connected tasks visible. Use the filter to narrow the graph by status. Click refresh to reload tasks and fit the view.
 
-## Scope of v0.2.2
+## Scope of v0.2.3
 
 The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
 

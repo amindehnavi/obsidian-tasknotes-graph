@@ -185,3 +185,22 @@
 .tng-custom {font-size:12px;cursor:pointer}
 .tng-custom input[type=color] {width:20px;height:20px;padding:0;border:0;cursor:pointer}
 .tng-modes button[aria-pressed=true] {background:var(--tng-purple);color:white}
+.tng-card.tng-detaching {
+  outline:2px dashed var(--tng-gold);
+  outline-offset:3px;
+  box-shadow:0 6px 20px #0004;
+  z-index:4;
+}
+.tng-detaching .tng-actions {display:none}
+.tng-detaching::after {
+  content:"↗  Detach";
+  position:absolute;
+  right:4px;
+  bottom:calc(100% + 10px);
+  border-radius:6px;
+  padding:3px 8px;
+  color:#241b0b;
+  background:var(--tng-gold);
+  font-size:12px;
+  font-weight:600;
+}

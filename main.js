@@ -351,9 +351,9 @@ class GraphView extends ItemView {
     });
     button(this.batch,'Deselect',()=>{ this.clear(); this.draw(); },'x',true);
   }
-  frames() {
+  frames(exclude) {
     for (const [i,g] of this.groups.entries()) {
-      const pts = g.paths.map(p=>this.positions.get(p)).filter(Boolean);
+      const pts = g.paths.filter(p=>!exclude?.has(p)).map(p=>this.positions.get(p)).filter(Boolean);
       if (!pts.length) continue;
       const frame = el(this.world,'div','tng-frame');
       if (isHex(g.color)) frame.style.setProperty('--group-color',g.color);
@@ -643,10 +643,28 @@ class GraphView extends ItemView {
     };
     let drag;
     const cancel = ()=>{
+      if (drag?.moved && drag.origins.size) {
+        this.manual = drag.originalManual;
+        this.draw();
+      }
       drag?.box?.remove();
       drag = null;
     };
+    const checkDetach = alt=>{
+      if (!drag?.path || !drag.moved || !drag.grouped) return;
+      if (alt) drag.detach = true;
+      if (!drag.detach || drag.preview) return;
+      drag.preview = true;
+      this.hint.textContent = 'Release to detach from group · Esc to cancel';
+      for (const card of this.world.querySelectorAll('.tng-card')) {
+        const path = card.dataset.path;
+        if (drag.origins.has(path) && this.groups.some(g=>g.paths.includes(path))) card.classList.add('tng-detaching');
+      }
+      for (const frame of this.world.querySelectorAll('.tng-frame')) frame.remove();
+      this.frames(drag.origins);
+    };
     s.onkeydown = e=>{
+      if (e.key==='Alt') checkDetach(true);
       if (e.key==='Escape') {
         cancel();
         if (this.selecting) this.selectMode.click();
@@ -664,14 +682,17 @@ class GraphView extends ItemView {
       const origins = new Map(paths.map(p=>[p,this.positions.get(p) || this.manual.get(p)]).filter(([,v])=>v));
       s.focus();
       s.setPointerCapture(e.pointerId);
-      drag = {path,group,add,multi,detach:e.altKey && !!path,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
+      const grouped = !!path && this.groups.some(g=>g.paths.some(p=>origins.has(p)));
+      drag = {path,group,add,multi,grouped,detach:e.altKey && grouped,origins,startX:e.clientX,startY:e.clientY,origin:this.offset};
     };
     s.onpointermove = e=>{
       if (!drag) return;
       const {origins,origin,startX,startY} = drag;
       const dx=e.clientX-startX, dy=e.clientY-startY;
       if (!drag.moved && Math.hypot(dx,dy)<4) return;
+      if (!drag.moved && origins.size) drag.originalManual = new Map(this.manual);
       drag.moved = true;
+      checkDetach(e.altKey);
       if (origins.size) {
         for (const [p,v] of origins) this.manual.set(p,{x:v.x+dx/this.zoom,y:v.y+dy/this.zoom});
         for (const card of this.world.querySelectorAll('.tng-card')) {
@@ -683,7 +704,7 @@ class GraphView extends ItemView {
           card.style.top = pos.y+'px';
         }
         for (const frame of this.world.querySelectorAll('.tng-frame')) frame.remove();
-        this.frames();
+        this.frames(drag.detach ? origins : null);
         this.redrawLines();
       } else if (drag.multi) {
         drag.box ||= el(s,'div','tng-marquee');
@@ -696,8 +717,10 @@ class GraphView extends ItemView {
       }
     };
     s.onlostpointercapture = s.onpointercancel = cancel;
-    s.onpointerup = ()=>{
+    s.onpointerup = e=>{
       if (!drag) return;
+      checkDetach(e.altKey);
+      if (drag.detach) this.hint.textContent = '';
       const {moved,path,group,origins,box,multi,add,detach} = drag;
       drag = null;
       if (box) {
@@ -711,7 +734,10 @@ class GraphView extends ItemView {
         }
         return this.selectMany(paths);
       }
-      if (moved && detach) return this.detach([...origins.keys()]);
+      if (moved && detach) {
+        new Notice('Detached from group');
+        return this.detach([...origins.keys()]);
+      }
       if (moved) { if (origins.size) this.persist(); return; }
       if (group) {
         this.clear();
