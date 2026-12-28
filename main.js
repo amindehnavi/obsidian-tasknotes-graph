@@ -1,6 +1,6 @@
 const { Plugin, ItemView, Notice, Menu, setIcon } = require('obsidian');
 const TYPE = 'tasknotes-graph';
-const W = 220, H = 64, DX = 304, DY = 130;
+const W = 246, H = 80, DX = 330, DY = 148;
 const list = x => Array.isArray(x) ? x : x ? [x] : [];
 const title = t => t.title || t.path.split('/').pop().replace(/\.md$/, '');
 
@@ -182,7 +182,12 @@ class GraphView extends ItemView {
     if (q) for (const p of matches) {
       if (!related.has(p)) for (const path of reach(p,edges,true)) related.add(path);
     }
-    const blocked = new Set(edges.filter(e=>e.kind==='blockedBy' && !this.done(nodes.get(e.a))).map(e=>e.b));
+    const blocked = new Map();
+    for (const {a,b,kind} of edges) {
+      if (kind!=='blockedBy' || this.done(nodes.get(a))) continue;
+      if (!blocked.has(b)) blocked.set(b,[]);
+      blocked.get(b).push(title(nodes.get(a)));
+    }
     const visible = new Set([...nodes.keys()].filter(p=>{
       if (related && !related.has(p)) return false;
       const done = this.done(nodes.get(p));
@@ -224,14 +229,48 @@ class GraphView extends ItemView {
       const name = el(body,'div','tng-name',title(t));
       name.dir = 'auto';
       card.title = title(t)+' · '+t.status+'\n'+p;
+      this.properties(body,t);
       if (blocked.has(p) && !done) {
-        const flag = el(body,'small');
+        const blockers = blocked.get(p);
+        const flag = el(body,'small','tng-blockers');
+        flag.title = 'Blocked by '+blockers.join(', ');
+        card.title += '\n'+flag.title;
         setIcon(el(flag,'span'),'lock-keyhole');
-        el(flag,'span','','Blocked');
+        el(flag,'span','','Blocked by');
+        el(flag,'b','',blockers[0]).dir = 'auto';
+        if (blockers.length>1) el(flag,'span','','+'+(blockers.length-1));
       }
       if (p===this.selected && !this.linking) this.toolbar(card,t);
     }
     if (fit) this.fit();
+  }
+  properties(body,t) {
+    const settings = this.tn.settings;
+    const fm = this.app.metadataCache.getCache?.(t.path)?.frontmatter;
+    // TaskNotes can supply a fallback priority even when the note omits it.
+    const raw = fm ? fm[settings.fieldMapping?.priority || 'priority'] : t.priority;
+    const priority = settings.customPriorities?.find(p=>p.value===raw);
+    const showPriority = raw && raw!=='none' && priority?.id!=='none';
+    const due = String(t.due || '').match(/^(\d{4})-(\d\d)-(\d\d)/);
+    if (!showPriority && !due) return;
+    const row = el(body,'div','tng-meta');
+    if (showPriority) {
+      const label = priority?.label || String(raw);
+      const item = el(row,'span','tng-priority');
+      item.title = 'Priority · '+label;
+      const icon = el(item,'span');
+      icon.style.color = priority?.color || 'var(--text-muted)';
+      setIcon(icon,'flag');
+      el(item,'span','',label).dir = 'auto';
+    }
+    if (due) {
+      const item = el(row,'span','tng-due');
+      item.title = 'Due · '+t.due;
+      setIcon(el(item,'span'),'calendar-days');
+      const date = new Date(+due[1],+due[2]-1,+due[3]);
+      const year = date.getFullYear()===new Date().getFullYear() ? undefined : 'numeric';
+      el(item,'time','',date.toLocaleDateString('en-GB',{month:'short',day:'numeric',year})).dateTime = due[0];
+    }
   }
   redrawLines() {
     for (const e of this.lines) e.line.setAttribute('d',curve(this.positions.get(e.a),this.positions.get(e.b)));

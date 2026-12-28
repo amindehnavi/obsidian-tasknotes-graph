@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
         Plugin:class {}, ItemView:class {registerEvent(){}},
         Notice:class {constructor(text){notices.push(text)}},
         Menu:class {addItem(fn){const item={setTitle(t){this.t=t;return this},onClick(f){window.options[this.t]=f}};fn(item)} showAtPosition(){}},
-        setIcon:(e,i)=>e.textContent=({check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
+        setIcon:(e,i)=>e.textContent=({'lock-keyhole':'▣','calendar-days':'◫',flag:'⚑',check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
       });
     });
     await page.addScriptTag({content:fs.readFileSync('main.js','utf8')});
@@ -26,13 +26,15 @@ const { chromium } = require('playwright');
       window.options = {};
       const tasks = window.tasks = ['Website launch','Design','Build site','Wireframes','Final design'].map((title,i)=>({
         title,path:title+'.md',status:i===3?'done':i===4?'in-progress':'open',
+        priority:['none',null,'high','none','normal'][i],
+        due:[null,null,'2027-01-21T23:00:00-08:00',null,'2027-01-19'][i],
         projects:[[],['[[Website launch]]'],['[[Website launch]]'],['[[Design|Design phase]]'],['[Design](Design.md)']][i],
         blockedBy:i===2?[{uid:'Final design',reltype:'FINISHTOSTART'}]:[]
       }));
       const tn = {
         cacheManager:{getAllTasks:async()=>tasks,getTaskInfo:async p=>tasks.find(t=>t.path===p)},
         statusManager:{isCompletedStatus:s=>s==='done',getStatusConfig:s=>({color:s==='in-progress'?'#ad80ff':'#aaa'})},
-        settings:{customStatuses:[]},
+        settings:{customStatuses:[],customPriorities:[{value:'high',label:'High',color:'#ff7777'},{value:'normal',label:'Normal',color:'#ffaa00'}]},
         updateTaskProperty:(t,k,v)=>{t[k]=v},toggleTaskStatus:t=>{t.status='done'},
         openTaskCreationModal:v=>{window.created=v},openTaskEditModal:t=>{window.edited=t.title}
       };
@@ -52,6 +54,16 @@ const { chromium } = require('playwright');
     assert.equal((await card('Design').boundingBox()).x,(await card('Build site').boundingBox()).x);
     await card('Final design').click();
     if (process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW});
+    assert.equal(await page.locator('.tng-meta').count(),2);
+    assert.equal(await card('Build site').locator('.tng-priority span:last-child').textContent(),'High');
+    assert.match(await card('Build site').locator('time').textContent(),/^21 Jan/);
+    assert.equal(await card('Build site').locator('small b').textContent(),'Final design');
+    assert.equal(await card('Build site').locator('.tng-body').evaluate(e=>e.scrollHeight<=e.parentNode.clientHeight),true);
+    await page.evaluate(()=>{tasks[2].blockedBy.push({uid:'Design'});view.app.metadataCache.getCache=()=>({frontmatter:{}});return view.refresh()});
+    assert.equal(await page.locator('.tng-priority').count(),0);
+    assert.match(await card('Build site').locator('small').textContent(),/\+1$/);
+    assert.match(await card('Build site').locator('small').getAttribute('title'),/Final design, Design/);
+    await page.evaluate(()=>{tasks[2].blockedBy.pop();delete view.app.metadataCache.getCache;return view.refresh()});
     await action('Edit').click();
     assert.equal(await page.evaluate(()=>window.edited),'Final design');
     await action('Subtask').click();

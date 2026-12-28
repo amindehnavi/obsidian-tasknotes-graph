@@ -55,8 +55,8 @@
   border-radius:9px;
 }
 .tng-card {
-  width:220px;
-  height:64px;
+  width:246px;
+  height:80px;
   box-sizing:border-box;
   padding:8px 13px;
   gap:11px;
@@ -66,7 +66,6 @@
 .tng-card.selected {outline:2px solid var(--tng-purple);z-index:2}
 .tng-body {min-width:0}
 .tng-name {font-weight:600;line-height:1.28;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.tng-body small {color:var(--tng-gold);font-size:11px;display:block}
 .tng-card button.tng-status {
   border-radius:50%;
   border:2px solid var(--state);
@@ -84,7 +83,29 @@
 .tng-legend span:before {display:inline-block;content:"";width:24px;border-top:2px solid var(--text-faint);vertical-align:middle;margin-right:6px}
 .tng-legend span+span:before {border-top:2px dashed var(--tng-gold)}
 .tng-hint:not(:empty) {top:10px;left:50%;transform:translateX(-50%);padding:7px 12px;pointer-events:none;z-index:3}
-.tng-body small {display:flex;align-items:center;gap:4px}
-.tng-body small svg {width:11px;height:11px}
-.tng-body:has(small) .tng-name {-webkit-line-clamp:1}
 .tng-card button.tng-status.in-progress {background:linear-gradient(to right,transparent 50%,var(--state) 50%)}
+.tng-body {flex:1}
+.tng-body:has(.tng-blockers):has(.tng-meta) .tng-name {-webkit-line-clamp:1}
+.tng-meta,.tng-meta>span,.tng-blockers {
+  display:flex;
+  align-items:center;
+  gap:4px;
+  min-width:0;
+  font-size:11px;
+  line-height:15px;
+  white-space:nowrap;
+}
+.tng-meta {margin-top:3px;gap:12px;color:var(--text-muted)}
+.tng-meta svg,.tng-blockers svg {width:12px;height:12px;display:block}
+.tng-priority span:last-child,.tng-blockers b {overflow:hidden;text-overflow:ellipsis}
+.tng-meta .tng-due {flex-shrink:0}
+.tng-blockers {
+  width:fit-content;
+  max-width:100%;
+  margin-top:4px;
+  padding:2px 6px;
+  color:var(--tng-gold);
+  background:color-mix(in srgb,currentColor 11%,transparent);
+  border-radius:5px;
+}
+.tng-blockers b {font-weight:600}

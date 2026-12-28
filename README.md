@@ -14,13 +14,14 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 ## Use
 
 - Solid lines connect parent tasks to subtasks through the TaskNotes projects field. Dashed arrows point from a prerequisite to the task it blocks.
+- A gold **Blocked by** badge names the first unfinished prerequisite. Hover for all names. The compact line below the title shows the configured priority and due date when set.
 - Select a card for **Edit**, **Subtask**, **Link** and **More**. The first two open TaskNotes dialogs. **+ Task** opens a blank creation dialog.
 - To make B wait for A, select A, click **Link**, then click B. Escape cancels. To unlink, select B and choose **More → Remove prerequisite**.
 - Click a status circle to cycle through TaskNotes statuses. Choose a specific status or open the note under **More**. Status and link changes write to your notes immediately through TaskNotes.
 - Drag cards to arrange them, drag the background to pan, and scroll to zoom. Manual positions last until you close the tab or choose **More → Reset layout**.
 - Search keeps connected tasks visible. Use the filter to narrow the graph by status. Click refresh to reload tasks and fit the view.
 
-## Scope of v0.1.0
+## Scope of v0.1.1
 
 The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
 
