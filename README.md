@@ -14,6 +14,7 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 ## Use
 
 - Select a task and click the eye icon **Focus dependencies**. Purple marks the selected task, gold its prerequisites and blue its dependents. Choose one, two (default), three or all levels. Only explicit dependency links are followed. Search and status filters pause during focus. **Exit focus** restores the previous view, including collapsed groups and zoom.
+- **Ready to start** shows unfinished tasks (including in-progress tasks) with no prerequisites or only completed prerequisites. It checks every direct dependency before filtering. Unresolved prerequisites are excluded from ready results. Project membership and dates do not block readiness.
 - Solid lines connect parent tasks to subtasks through the TaskNotes projects field. Dashed arrows point from a prerequisite to the task it blocks.
 - A gold **Blocked by** badge names the first unfinished prerequisite. Hover for all names. The compact line below the title shows the configured priority and due date when set.
 - Select a card for **Edit**, **Subtask**, **Link** and **More**. The first two open TaskNotes dialogs. **+ Task** opens a blank creation dialog.
@@ -36,7 +37,7 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 
 ![Dependency focus](docs/focus.png)
 
-## Scope of v0.4.0
+## Scope of v0.4.1
 
 The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
 

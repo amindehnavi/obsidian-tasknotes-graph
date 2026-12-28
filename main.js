@@ -144,7 +144,7 @@ class GraphView extends ItemView {
     this.search.type = 'search';
     this.search.placeholder = 'Find task';
     this.filter = el(bar,'select');
-    for (const name of ['All tasks','Open','Blocked','Completed']) el(this.filter,'option','',name);
+    for (const name of ['All tasks','Open','Ready to start','Blocked','Completed']) el(this.filter,'option','',name);
     this.search.oninput = this.filter.onchange = () => this.draw(true);
     this.selectMode = button(bar,'Select',()=>{
       this.selecting = !this.selecting;
@@ -210,6 +210,18 @@ class GraphView extends ItemView {
       const tasks = await this.tn.cacheManager.getAllTasks();
       if (seq !== this.seq) return;
       this.data = graph(tasks.filter(t=>!t.archived),this.resolve.bind(this));
+      // Check the complete TaskNotes cache before search, filters or group folding.
+      const all = new Map(tasks.map(t=>[t.path,t]));
+      this.ready = new Set();
+      for (const [path,task] of this.data.nodes) {
+        if (this.done(task)) continue;
+        const ready = list(task.blockedBy).every(entry=>{
+          const name = linkPath(entry);
+          const prerequisite = name && all.get(this.resolve(name,path));
+          return prerequisite && this.done(prerequisite);
+        });
+        if (ready) this.ready.add(path);
+      }
       this.inheritGroups();
       if (this.selected && !this.data.nodes.has(this.selected)) this.clear();
       this.draw(fit || !this.fitted);
@@ -531,7 +543,13 @@ class GraphView extends ItemView {
       if (this.focusPath) return true;
       if (related && !related.has(p)) return false;
       const done = this.done(nodes.get(p));
-      return [true,!done,!done && blocked.has(p),done][this.filter.selectedIndex];
+      switch (this.filter.value) {
+        case 'Open': return !done;
+        case 'Ready to start': return this.ready.has(p);
+        case 'Blocked': return !done && blocked.has(p);
+        case 'Completed': return done;
+        default: return true;
+      }
     }));
     if (this.selected && !visible.has(this.selected)) this.clear();
     for (const p of this.picked) if (!visible.has(p)) this.picked.delete(p);
