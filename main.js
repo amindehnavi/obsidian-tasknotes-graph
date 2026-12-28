@@ -1,5 +1,9 @@
 const { Plugin, ItemView, Notice, Menu, setIcon } = require('obsidian');
 const TYPE = 'tasknotes-graph';
+const COLORS = new Map([
+  ['Rose','#f36b89'],['Orange','#f48b49'],['Gold','#e9ba36'],['Green','#49bf82'],
+  ['Teal','#28b7bc'],['Blue','#539dfa'],['Violet','#a781fa'],['Pink','#e67bc8']
+]);
 const W = 246, H = 80, DX = 330, DY = 148;
 const list = x => Array.isArray(x) ? x : x ? [x] : [];
 const title = t => t.title || t.path.split('/').pop().replace(/\.md$/, '');
@@ -231,6 +235,8 @@ class GraphView extends ItemView {
       const t = nodes.get(p), done = this.done(t);
       const card = el(this.world,'div','tng-card');
       card.dataset.path = p;
+      const color = this.app.metadataCache.getCache?.(p)?.frontmatter?.taskGraphColor;
+      this.paint(card,color);
       card.style.left = v.x+'px';
       card.style.top = v.y+'px';
       card.classList.toggle('selected',p===this.selected);
@@ -295,9 +301,49 @@ class GraphView extends ItemView {
   redrawLines() {
     for (const e of this.lines) e.line.setAttribute('d',curve(this.positions.get(e.a),this.positions.get(e.b)));
   }
+  paint(card,color) {
+    card.classList.toggle('tng-colored',COLORS.has(color));
+    if (COLORS.has(color)) card.style.setProperty('--card-tint',COLORS.get(color));
+    else card.style.removeProperty('--card-tint');
+  }
+  palette(bar,card,t) {
+    bar.replaceChildren();
+    bar.classList.add('tng-palette');
+    const close = ()=>{
+      bar.remove();
+      this.toolbar(card,t);
+    };
+    const save = async color=>{
+      if (this.busy) return;
+      const file = this.app.vault.getAbstractFileByPath(t.path);
+      if (!file) throw Error('Task no longer available.');
+      this.busy = true;
+      try {
+        await this.app.fileManager.processFrontMatter(file,fm=>{
+          if (fm.taskGraphColor != null && !COLORS.has(fm.taskGraphColor))
+            throw Error('This note has a custom taskGraphColor value. Clear it in Properties first.');
+          if (color) fm.taskGraphColor = color;
+          else delete fm.taskGraphColor;
+        });
+        this.paint(card,color);
+        close();
+      } finally { this.busy = false; }
+    };
+    const current = card.style.getPropertyValue('--card-tint');
+    for (const [label,hex] of COLORS) {
+      const swatch = button(bar,label,()=>save(label),current===hex?'check':null,true);
+      swatch.className = 'tng-swatch';
+      swatch.style.setProperty('--swatch',hex);
+      swatch.setAttribute('aria-pressed',String(current===hex));
+    }
+    button(bar,'Clear color',()=>save(null),'eraser',true);
+    button(bar,'Close palette',close,'x',true);
+  }
   toolbar(card,t) {
     const bar = el(card,'div','tng-actions');
     button(bar,'Edit',()=>this.tn.openTaskEditModal(t,()=>this.refresh()),'pencil');
+    const palette = button(bar,'Card color',()=>this.palette(bar,card,t),'palette',true);
+    palette.className = 'tng-color-action';
     button(bar,'Subtask',()=>this.create(t),'plus');
     button(bar,'Link',()=>{ this.linking = true; this.draw(); this.stage.focus(); },'link');
     const more = button(bar,'More',()=>{

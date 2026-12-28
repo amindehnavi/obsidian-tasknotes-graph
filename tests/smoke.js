@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
         Plugin:class {}, ItemView:class {registerEvent(){}},
         Notice:class {constructor(text){notices.push(text)}},
         Menu:class {addItem(fn){const item={setTitle(t){this.t=t;return this},onClick(f){window.options[this.t]=f}};fn(item)} showAtPosition(){}},
-        setIcon:(e,i)=>e.textContent=({'lock-keyhole':'▣','calendar-days':'◫',flag:'⚑',check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
+        setIcon:(e,i)=>e.textContent=({palette:'◉',eraser:'◫',x:'×','lock-keyhole':'▣','calendar-days':'◫',flag:'⚑',check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
       });
     });
     await page.addScriptTag({content:fs.readFileSync('main.js','utf8')});
@@ -44,7 +44,8 @@ const { chromium } = require('playwright');
       plugin.onload();
       view.leaf={id:'test'};
       view.contentEl=document.querySelector('main');
-      view.app={plugins:{getPlugin:()=>tn},metadataCache:{on(){},getFirstLinkpathDest:p=>tasks.find(t=>[t.path,t.title].includes(p))},vault:{on(){},getAbstractFileByPath:p=>({path:p})},fileManager:{generateMarkdownLink:f=>'[['+f.path+']]'},workspace:{onLayoutReady:f=>f()}};
+      window.notes = Object.fromEntries(tasks.map(t=>[t.path,{priority:t.priority,other:42}]));
+      view.app={plugins:{getPlugin:()=>tn},metadataCache:{on(){},getCache:p=>({frontmatter:notes[p]}),getFirstLinkpathDest:p=>tasks.find(t=>[t.path,t.title].includes(p))},vault:{on(){},getAbstractFileByPath:p=>({path:p})},fileManager:{processFrontMatter:async(f,edit)=>edit(notes[f.path]),generateMarkdownLink:f=>'[['+f.path+']]'},workspace:{onLayoutReady:f=>f()}};
       await view.onOpen();
     });
     const card = name=>page.locator('[data-path="'+name+'.md"]');
@@ -52,8 +53,25 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('.tng-card').count(),5);
     assert.equal(await page.locator('.tng-world>svg>path').count(),5);
     assert.equal((await card('Design').boundingBox()).x,(await card('Build site').boundingBox()).x);
+    await card('Design').click();
+    await action('Card color').click();
+    assert.equal(await page.locator('.tng-swatch').count(),8);
+    await action('Teal').click();
+    await page.evaluate(()=>view.refresh());
+    assert.equal(await page.locator('.tng-colored').count(),1);
+    assert.equal(await page.evaluate(()=>notes['Design.md'].taskGraphColor),'Teal');
     await card('Final design').click();
+    await action('Card color').click();
+    await action('Violet').click();
+    await action('Card color').click();
+    assert.equal(await action('Violet').getAttribute('aria-pressed'),'true');
     if (process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW});
+    await action('Clear color').click();
+    await page.evaluate(()=>view.refresh());
+    assert.equal(await page.locator('.tng-colored').count(),1);
+    assert.deepEqual(await page.evaluate(()=>notes['Final design.md']),{priority:'normal',other:42});
+    await action('Card color').click();
+    await action('Close palette').click();
     assert.equal(await page.locator('.tng-meta').count(),2);
     assert.equal(await card('Build site').locator('.tng-priority span:last-child').textContent(),'High');
     assert.match(await card('Build site').locator('time').textContent(),/^21 Jan/);

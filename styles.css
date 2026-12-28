@@ -109,3 +109,22 @@
   border-radius:5px;
 }
 .tng-blockers b {font-weight:600}
+.tng-card.tng-colored {
+  background:color-mix(in srgb,var(--card-tint) 16%,var(--background-secondary));
+  border-color:color-mix(in srgb,var(--card-tint) 68%,var(--background-secondary));
+  box-shadow:inset 4px 0 var(--card-tint),0 3px 10px #0001;
+}
+.tng-colored button.tng-color-action {color:var(--card-tint)}
+.tng-actions.tng-palette {padding:4px 6px;gap:4px}
+.tng-palette button.tng-swatch {
+  width:20px;
+  min-width:20px;
+  height:20px;
+  padding:0;
+  border-radius:50%;
+  justify-content:center;
+  background:var(--swatch);
+  color:#18181c;
+}
+.tng-palette button.tng-swatch:hover {background:var(--swatch);outline:2px solid var(--text-normal)}
+.tng-palette button:not(.tng-swatch) {padding:3px;height:24px}
