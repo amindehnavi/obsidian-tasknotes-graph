@@ -40,7 +40,9 @@ function reach(start, edges, both = false) {
 // Keep separate trees together. A shared node is placed once, even in a cycle.
 function layout(paths, edges) {
   const pos = new Map(), incoming = new Set(), children = new Map();
-  for (const {a,b} of edges) {
+  const nested = new Set(edges.filter(e=>e.kind==='projects').map(e=>e.b));
+  for (const {a,b,kind} of edges) {
+    if (kind==='blockedBy' && nested.has(b)) continue;
     incoming.add(b);
     if (!children.has(a)) children.set(a, []);
     children.get(a).push(b);
@@ -112,6 +114,7 @@ class GraphView extends ItemView {
     return name && this.app.metadataCache.getFirstLinkpathDest(name,from)?.path;
   }
   async onOpen() {
+    this.closed = false;
     this.seq = 0;
     this.zoom = 1;
     this.offset = {x:0,y:0};
@@ -163,6 +166,7 @@ class GraphView extends ItemView {
       this.draw(fit || !this.fitted);
     } catch (e) {
       if (seq !== this.seq) return;
+      this.data = null;
       this.world.replaceChildren();
       this.hint.textContent = e.message;
     }
@@ -174,7 +178,10 @@ class GraphView extends ItemView {
     const {nodes,edges} = this.data;
     const q = this.search.value.trim().toLowerCase();
     const matches = [...nodes.keys()].filter(p=>title(nodes.get(p)).toLowerCase().includes(q));
-    const related = q ? new Set(matches.flatMap(p=>[...reach(p,edges,true)])) : null;
+    const related = q ? new Set() : null;
+    if (q) for (const p of matches) {
+      if (!related.has(p)) for (const path of reach(p,edges,true)) related.add(path);
+    }
     const blocked = new Set(edges.filter(e=>e.kind==='blockedBy' && !this.done(nodes.get(e.a))).map(e=>e.b));
     const visible = new Set([...nodes.keys()].filter(p=>{
       if (related && !related.has(p)) return false;
@@ -188,7 +195,7 @@ class GraphView extends ItemView {
     this.world.replaceChildren();
     this.hint.textContent = !visible.size ? 'No matching tasks' : this.linking ? 'Select the task blocked by “'+title(nodes.get(this.selected))+'” · Esc to cancel' : '';
     const layer = svg(this.world,'svg',{width:1,height:1});
-    const id = 'tng-'+this.leaf.id;
+    const id = this.markerId ||= 'tng-'+Math.random().toString(36).slice(2);
     const marker = svg(svg(layer,'defs',{}),'marker',{id,markerWidth:7,markerHeight:7,refX:6,refY:3,orient:'auto'});
     svg(marker,'path',{d:'M0 0 L6 3 L0 6 Z',fill:'var(--tng-gold)'});
     this.lines = links.map(e=>{
@@ -209,12 +216,19 @@ class GraphView extends ItemView {
       status.className = 'tng-status';
       status.title = t.status;
       if (done) status.classList.add('done');
-      else status.style.setProperty('--state',this.tn.statusManager.getStatusConfig(t.status)?.color || 'var(--text-muted)');
+      else {
+        status.style.setProperty('--state',this.tn.statusManager.getStatusConfig(t.status)?.color || 'var(--text-muted)');
+        if (t.status==='in-progress') status.classList.add('in-progress');
+      }
       const body = el(card,'div','tng-body');
       const name = el(body,'div','tng-name',title(t));
       name.dir = 'auto';
       card.title = title(t)+' · '+t.status+'\n'+p;
-      if (blocked.has(p) && !done) el(body,'small','','Blocked');
+      if (blocked.has(p) && !done) {
+        const flag = el(body,'small');
+        setIcon(el(flag,'span'),'lock-keyhole');
+        el(flag,'span','','Blocked');
+      }
       if (p===this.selected && !this.linking) this.toolbar(card,t);
     }
     if (fit) this.fit();
@@ -274,7 +288,9 @@ class GraphView extends ItemView {
       if (!nodes.has(a)) throw Error('Prerequisite no longer available.');
       if (reach(b,edges.filter(e=>e.kind==='blockedBy')).has(a)) throw Error('That would create a dependency cycle.');
       const file = this.app.vault.getAbstractFileByPath(a);
-      const uid = this.app.fileManager.generateMarkdownLink(file,b);
+      const uid = this.tn.settings.useFrontmatterMarkdownLinks
+        ? this.app.fileManager.generateMarkdownLink(file,b)
+        : '[['+file.path.replace(/\.md$/,'')+']]';
       await this.tn.updateTaskProperty(t,'blockedBy',[...current,{uid,reltype:'FINISHTOSTART'}]);
     });
   }

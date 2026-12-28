@@ -1,0 +1,89 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+
+(async () => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM});
+  try {
+    const page = await browser.newPage({viewport:{width:1200,height:740}});
+    page.setDefaultTimeout(3000);
+    const errors = [];
+    page.on('pageerror', e=>errors.push(e.message));
+    await page.setContent(`<style>body{margin:0;font:14px system-ui;--text-normal:white;--background-primary:#101014;--background-secondary:#202028;--background-modifier-border:#26262e;--background-modifier-border-hover:#555;--text-faint:#aaa;--text-muted:#ccc}main{height:100vh}button,input,select{font:inherit;background:#26262e;color:white;border:0;padding:6px;border-radius:6px}.mod-cta{background:#8656ee}</style><main></main>`);
+    await page.addStyleTag({path:'styles.css'});
+    await page.evaluate(()=>{
+      window.module = {};
+      window.notices = [];
+      window.require = ()=>({
+        Plugin:class {}, ItemView:class {registerEvent(){}},
+        Notice:class {constructor(text){notices.push(text)}},
+        Menu:class {addItem(fn){const item={setTitle(t){this.t=t;return this},onClick(f){window.options[this.t]=f}};fn(item)} showAtPosition(){}},
+        setIcon:(e,i)=>e.textContent=({check:'✓',network:'⑂',plus:'+',minus:'−',ellipsis:'…',maximize:'⛶','refresh-cw':'↻',link:'↗',pencil:'✎'})[i]
+      });
+    });
+    await page.addScriptTag({content:fs.readFileSync('main.js','utf8')});
+    await page.evaluate(async ()=>{
+      window.options = {};
+      const tasks = window.tasks = ['Website launch','Design','Build site','Wireframes','Final design'].map((title,i)=>({
+        title,path:title+'.md',status:i===3?'done':i===4?'in-progress':'open',
+        projects:[[],['[[Website launch]]'],['[[Website launch]]'],['[[Design|Design phase]]'],['[Design](Design.md)']][i],
+        blockedBy:i===2?[{uid:'Final design',reltype:'FINISHTOSTART'}]:[]
+      }));
+      const tn = {
+        cacheManager:{getAllTasks:async()=>tasks,getTaskInfo:async p=>tasks.find(t=>t.path===p)},
+        statusManager:{isCompletedStatus:s=>s==='done',getStatusConfig:s=>({color:s==='in-progress'?'#ad80ff':'#aaa'})},
+        settings:{customStatuses:[]},
+        updateTaskProperty:(t,k,v)=>{t[k]=v},toggleTaskStatus:t=>{t.status='done'},
+        openTaskCreationModal:v=>{window.created=v},openTaskEditModal:t=>{window.edited=t.title}
+      };
+      const plugin = new module.exports();
+      plugin.registerView=(_,make)=>window.view=make({});
+      plugin.addCommand=plugin.addRibbonIcon=()=>{};
+      plugin.onload();
+      view.leaf={id:'test'};
+      view.contentEl=document.querySelector('main');
+      view.app={plugins:{getPlugin:()=>tn},metadataCache:{on(){},getFirstLinkpathDest:p=>tasks.find(t=>[t.path,t.title].includes(p))},vault:{on(){},getAbstractFileByPath:p=>({path:p})},fileManager:{generateMarkdownLink:f=>'[['+f.path+']]'},workspace:{onLayoutReady:f=>f()}};
+      await view.onOpen();
+    });
+    const card = name=>page.locator('[data-path="'+name+'.md"]');
+    const action = text=>page.getByRole('button',{name:text,exact:true});
+    assert.equal(await page.locator('.tng-card').count(),5);
+    assert.equal(await page.locator('.tng-world>svg>path').count(),5);
+    assert.equal((await card('Design').boundingBox()).x,(await card('Build site').boundingBox()).x);
+    await card('Final design').click();
+    if (process.env.PREVIEW) await page.screenshot({path:process.env.PREVIEW});
+    await action('Edit').click();
+    assert.equal(await page.evaluate(()=>window.edited),'Final design');
+    await action('Subtask').click();
+    assert.deepEqual(await page.evaluate(()=>created.projects),['[[Final design]]']);
+    await card('Build site').click();
+    await action('Link').click();
+    await card('Final design').click();
+    assert.match(await page.evaluate(()=>notices[0]),/cycle/);
+    await action('More').click();
+    await page.evaluate(()=>options['Remove prerequisite · Final design']());
+    assert.equal(await page.locator('small').count(),0);
+    await card('Final design').click();
+    await action('Link').click();
+    await card('Build site').click();
+    assert.equal(await page.locator('small').count(),1);
+    await card('Final design').locator('button.tng-status').click();
+    assert.equal(await page.locator('small').count(),0);
+    await page.locator('select').selectOption({label:'Completed'});
+    assert.equal(await page.locator('.tng-card').count(),2);
+    await page.locator('select').selectOption({label:'All tasks'});
+    await page.locator('input').fill('Missing task');
+    assert.equal(await page.locator('.tng-card').count(),0);
+    await page.locator('input').fill('');
+    await action('Zoom in').click();
+    await action('Fit graph').click();
+    const box = await card('Design').boundingBox();
+    await page.mouse.move(box.x+80,box.y+30);
+    await page.mouse.down();
+    await page.mouse.move(box.x+100,box.y+50);
+    await page.mouse.up();
+    assert.equal(Math.round((await card('Design').boundingBox()).x-box.x),20);
+    assert.deepEqual(errors,[]);
+    console.log('Graph interaction checks passed');
+  } finally { await browser.close(); }
+})().catch(err=>{console.error(err);process.exitCode=1;});

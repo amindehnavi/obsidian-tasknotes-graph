@@ -1,0 +1,40 @@
+# TaskNotes Graph
+
+A desktop Obsidian plugin for navigating nested tasks and managing dependencies in [TaskNotes](https://github.com/callumalpass/tasknotes).
+
+![Graph rendered with sample tasks in a browser test](docs/preview.png)
+
+## Install
+
+1. Install and enable TaskNotes in Obsidian. This plugin targets TaskNotes 4.18.0 on Obsidian desktop 1.12.2 or newer.
+2. Copy `main.js`, `manifest.json` and `styles.css` to `<vault>/.obsidian/plugins/tasknotes-graph/`.
+3. Restart Obsidian and enable **TaskNotes Graph** under **Settings → Community plugins**.
+4. Choose **TaskNotes Graph: Open task graph** in the command palette or click the network icon in the ribbon.
+
+## Use
+
+- Solid lines connect parent tasks to subtasks through the TaskNotes projects field. Dashed arrows point from a prerequisite to the task it blocks.
+- Select a card for **Edit**, **Subtask**, **Link** and **More**. The first two open TaskNotes dialogs. **+ Task** opens a blank creation dialog.
+- To make B wait for A, select A, click **Link**, then click B. Escape cancels. To unlink, select B and choose **More → Remove prerequisite**.
+- Click a status circle to cycle through TaskNotes statuses. Choose a specific status or open the note under **More**. Status and link changes write to your notes immediately through TaskNotes.
+- Drag cards to arrange them, drag the background to pan, and scroll to zoom. Manual positions last until you close the tab or choose **More → Reset layout**.
+- Search keeps connected tasks visible. Use the filter to narrow the graph by status. Click refresh to reload tasks and fit the view.
+
+## Scope of v0.1.0
+
+The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
+
+TaskNotes integration uses internal plugin methods. Changes to TaskNotes may require an update. The browser test uses simulated Obsidian and TaskNotes APIs. Check behavior in a test vault before using a new version on important notes.
+
+## Development
+
+The plugin runs directly from the three release files without a build step. Use Node.js and Playwright for the smoke test.
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node --check main.js
+node tests/smoke.js
+```
+
+Set `CHROMIUM` to a local Chromium executable if needed. Set `PREVIEW` to save a screenshot of the sample graph. For a GitHub release, attach the three runtime files individually or distribute a ZIP containing the plugin folder.

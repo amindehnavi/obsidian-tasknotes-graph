@@ -84,3 +84,7 @@
 .tng-legend span:before {display:inline-block;content:"";width:24px;border-top:2px solid var(--text-faint);vertical-align:middle;margin-right:6px}
 .tng-legend span+span:before {border-top:2px dashed var(--tng-gold)}
 .tng-hint:not(:empty) {top:10px;left:50%;transform:translateX(-50%);padding:7px 12px;pointer-events:none;z-index:3}
+.tng-body small {display:flex;align-items:center;gap:4px}
+.tng-body small svg {width:11px;height:11px}
+.tng-body:has(small) .tng-name {-webkit-line-clamp:1}
+.tng-card button.tng-status.in-progress {background:linear-gradient(to right,transparent 50%,var(--state) 50%)}
