@@ -1,10 +1,11 @@
 const { Plugin, ItemView, Notice, Menu, setIcon } = require('obsidian');
 const TYPE = 'tasknotes-graph';
+const isHex = value=>typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
 const COLORS = new Map([
   ['Rose','#f36b89'],['Orange','#f48b49'],['Gold','#e9ba36'],['Green','#49bf82'],
   ['Teal','#28b7bc'],['Blue','#539dfa'],['Violet','#a781fa'],['Pink','#e67bc8']
 ]);
-const W = 246, H = 80, DX = 330, DY = 148;
+const W = 246, H = 80, DX = 330, DY = 164;
 const list = x => Array.isArray(x) ? x : x ? [x] : [];
 const title = t => t.title || t.path.split('/').pop().replace(/\.md$/, '');
 
@@ -126,6 +127,8 @@ class GraphView extends ItemView {
     this.manual = new Map(saved.positions || []);
     this.groups = saved.groups || [];
     this.picked = new Set();
+    this.selecting = this.fitted = false;
+    this.clear();
     this.saving = Promise.resolve();
     const root = this.contentEl;
     root.replaceChildren();
@@ -325,7 +328,7 @@ class GraphView extends ItemView {
       const card = el(this.world,'div','tng-card');
       card.dataset.path = p;
       const color = this.app.metadataCache.getCache?.(p)?.frontmatter?.taskGraphColor;
-      this.paint(card,color);
+      this.paint(card,color,t);
       card.style.left = v.x+'px';
       card.style.top = v.y+'px';
       card.classList.toggle('selected',p===this.selected || this.picked.has(p));
@@ -390,9 +393,14 @@ class GraphView extends ItemView {
   redrawLines() {
     for (const e of this.lines) e.line.setAttribute('d',curve(this.positions.get(e.a),this.positions.get(e.b)));
   }
-  paint(card,color) {
-    card.classList.toggle('tng-colored',COLORS.has(color));
-    if (COLORS.has(color)) card.style.setProperty('--card-tint',COLORS.get(color));
+  paint(card,color,t) {
+    const auto = color==='auto';
+    const active = t.status===(this.statusCycle()?.[1].value || 'in-progress');
+    const tint = auto ? (this.done(t)?'#49bf82':active?'#539dfa':'#939ba8')
+      : isHex(color) ? color : COLORS.get(color);
+    card.dataset.color = tint ? color : '';
+    card.classList.toggle('tng-colored',!!tint);
+    if (tint) card.style.setProperty('--card-tint',tint);
     else card.style.removeProperty('--card-tint');
   }
   palette(bar,card,t) {
@@ -409,24 +417,37 @@ class GraphView extends ItemView {
       this.busy = true;
       try {
         await this.app.fileManager.processFrontMatter(file,fm=>{
-          if (fm.taskGraphColor != null && !COLORS.has(fm.taskGraphColor))
+          if (fm.taskGraphColor != null && fm.taskGraphColor!=='auto' &&
+              !isHex(fm.taskGraphColor) && !COLORS.has(fm.taskGraphColor))
             throw Error('This note has a custom taskGraphColor value. Clear it in Properties first.');
           if (color) fm.taskGraphColor = color;
           else delete fm.taskGraphColor;
         });
-        this.paint(card,color);
+        this.paint(card,color,t);
         close();
       } finally { this.busy = false; }
     };
-    const current = card.style.getPropertyValue('--card-tint');
+    const current = card.dataset.color;
+    const swatches = el(bar,'div','tng-swatches');
     for (const [label,hex] of COLORS) {
-      const swatch = button(bar,label,()=>save(label),current===hex?'check':null,true);
+      const swatch = button(swatches,label,()=>save(label),current===label?'check':null,true);
       swatch.className = 'tng-swatch';
       swatch.style.setProperty('--swatch',hex);
-      swatch.setAttribute('aria-pressed',String(current===hex));
+      swatch.setAttribute('aria-pressed',String(current===label));
     }
-    button(bar,'Clear color',()=>save(null),'eraser',true);
-    button(bar,'Close palette',close,'x',true);
+    const modes = el(bar,'div','tng-modes');
+    const auto = button(modes,'Auto',()=>save('auto'),'refresh-cw');
+    auto.title = 'Follow task status';
+    auto.setAttribute('aria-pressed',String(current==='auto'));
+    const label = el(modes,'label','tng-custom');
+    const picker = el(label,'input');
+    picker.type = 'color';
+    picker.setAttribute('aria-label','Custom color');
+    picker.value = card.style.getPropertyValue('--card-tint') || '#a781fa';
+    picker.onchange = ()=>save(picker.value).catch(report);
+    el(label,'span','','Custom');
+    button(modes,'Clear color',()=>save(null),'eraser',true);
+    button(modes,'Close palette',close,'x',true);
   }
   toolbar(card,t) {
     const bar = el(card,'div','tng-actions');

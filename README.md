@@ -16,13 +16,18 @@ A desktop Obsidian plugin for navigating nested tasks and managing dependencies 
 - Solid lines connect parent tasks to subtasks through the TaskNotes projects field. Dashed arrows point from a prerequisite to the task it blocks.
 - A gold **Blocked by** badge names the first unfinished prerequisite. Hover for all names. The compact line below the title shows the configured priority and due date when set.
 - Select a card for **Edit**, **Subtask**, **Link** and **More**. The first two open TaskNotes dialogs. **+ Task** opens a blank creation dialog.
-- Select **Card color** beside Edit to choose one of eight tints. The graph saves the color name in the note's `taskGraphColor` property using Obsidian. **Clear color** removes this property. No changes to the TaskNotes plugin are required.
+- Select **Card color** beside Edit to choose a preset, **Custom** for any color or **Auto** for gray when open, blue when in progress and green when done. The graph saves the preset name, hex code or auto setting in the note's `taskGraphColor` property using Obsidian. **Clear color** removes this property. No changes to the TaskNotes plugin are required.
 - To make B wait for A, select A, click **Link**, then click B. Escape cancels. To unlink, select B and choose **More → Remove prerequisite**.
 - Click a status circle to cycle **Open → In progress → Done → Open**. Other statuses enter at Open. If any of the three statuses are missing, the native TaskNotes toggle is used. Choose a specific status or open the note under **More**. Status and link changes write to your notes immediately through TaskNotes.
-- Drag cards to arrange them, drag the background to pan, and scroll to zoom. Manual positions last until you close the tab or choose **More → Reset layout**.
+- Drag cards to arrange them, drag the background to pan, and scroll to zoom. Use **More → Reset layout** to clear manual positions.
+- Shift-click several cards, or hold Shift while dragging a rectangle across the background. **Select** toggles the same controls without a keyboard. Drag a selected card to move the selection together. Escape exits selection mode.
+- Select two or more cards, enter a name and choose **Group**. Drag the label to move the group. Click the label with all members visible to rename or ungroup. Each task can belong to one visual group. Regroup moves selected members into a new group and dissolves groups left with fewer than two members.
+- Group names, task paths and manual positions are stored in the graph plugin’s data.json within the vault. They do not change TaskNotes projects or dependencies.
+
+![Named group in the sample graph](docs/groups.png)
 - Search keeps connected tasks visible. Use the filter to narrow the graph by status. Click refresh to reload tasks and fit the view.
 
-## Scope of v0.1.3
+## Scope of v0.2.0
 
 The graph reads non-archived tasks directly from TaskNotes. No Bases file is required. Only links resolving to other visible task records appear as edges. Non-task project notes do not become cards. The Blocked indicator checks for unfinished, resolved prerequisites. It does not evaluate scheduling gaps or specialized dependency types. New dependencies use finish-to-start.
 
